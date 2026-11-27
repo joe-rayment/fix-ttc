@@ -101,8 +101,7 @@ const NTAS = "https://ntas.ttc.ca/api/ntas/get-next-train-time/";
 // TTC streetcar fleet numbers: Flexity Outlook 4400–4603 + 2024–26 order 4604–4663. Buses are 1000–3999 / 6000–9999.
 const isStreetcar = id => { const n = Number(id); return n >= 4400 && n <= 4699; };
 const SHOW = 5;              // blips/rows to report
-const LINE_RANGE = 3000;     // consider a rail line if one of its stations is this close (m)
-const ETA_STOP_RANGE = 800;  // only give a streetcar ETA for a stop this close to you (m)
+const NEAR_LINE = 3000;      // rail lines this close are always checked; farther ones only if they could beat the 5th-nearest
 const STALE_S = 600;         // drop streetcars whose GPS report is older than this
 const MIN_SCAN_MS = 900;     // let the sweep turn at least this long — it's a sonar
 
@@ -231,10 +230,10 @@ async function describeStreetcars(pos, list) {
     if (dir && dir.stops.length) {
       let best = null, carIdx = 0, carM = Infinity;
       dir.stops.forEach(([tag, lat, lon, title], i) => {
-        const m = meters(pos, { lat, lon }); if (!best || m < best.m) best = { tag, title, m, i };
+        const m = meters(pos, { lat, lon }); if (!best || m < best.m) best = { tag, title, m, i, lat, lon };
         const mc = meters(c, { lat, lon }); if (mc < carM) { carM = mc; carIdx = i; }
       });
-      if (best.m <= ETA_STOP_RANGE) {
+      {
         c.stop = best; want.set(`${c.route}|${best.tag}`, true);
         // route order beats compass heading on loops/detours; same nearest stop → past it if nearer the next stop
         if (carM < 400) {
@@ -253,7 +252,9 @@ async function describeStreetcars(pos, list) {
   catch { preds = (await Promise.all(keys.map(k => umo(q([k])).then(j => arr(j.predictions)).catch(() => [])))).flat(); }
   for (const p of preds) for (const dir of arr(p.direction)) for (const pr of arr(dir.prediction)) {
     const c = list.find(x => x.id === pr.vehicle && x.route === p.routeTag && x.stop && x.stop.tag === p.stopTag);
-    if (c && c.eta == null) { c.eta = +pr.minutes; c.approaching = true; }
+    // a car can appear twice (this pass + its next round trip): keep the soonest, and only if plausible for the distance
+    const m = +pr.minutes;
+    if (c && (c.eta == null || m < c.eta) && m <= meters(c, c.stop) / 100 + 10) { c.eta = m; c.approaching = true; }
   }
 }
 
@@ -261,11 +262,13 @@ async function describeStreetcars(pos, list) {
 // Each platform reports "next trains in m minutes". A train m minutes from platform k is at
 // scheduled-time-coordinate T[k] − m along the line; the same train seen from neighbouring
 // platforms lands at ~the same coordinate, so nearby estimates are merged.
-async function trains(pos) {
+function lineDistances(pos) {
+  return Object.entries(window.RAIL_LINES).map(([line, L]) =>
+    ({ line, L, near: Math.min(...L.dirs.flat().map(p => meters(pos, { lat: p[2], lon: p[3] }))) }));
+}
+async function trains(pos, lines) {
   const out = [];
-  await Promise.all(Object.entries(window.RAIL_LINES).map(async ([line, L]) => {
-    const near = Math.min(...L.dirs.flat().map(p => meters(pos, { lat: p[2], lon: p[3] })));
-    if (near > LINE_RANGE) return;
+  await Promise.all(lines.map(async ({ line, L }) => {
     await Promise.all(L.dirs.map(async seq => {
       const T = []; seq.reduce((acc, p, i) => (T[i] = acc + p[4]), 0);
       let k0 = 0, best = Infinity;
@@ -379,14 +382,19 @@ async function ping() {
   $("#status").textContent = "Pinging…";
   try {
     const pos = await getPosition(); lastPos = pos;
-    const [sc, tr] = await Promise.allSettled([streetcars(pos), trains(pos)]);
-    const all = [...(sc.status === "fulfilled" ? sc.value.cars : []), ...(tr.status === "fulfilled" ? tr.value : [])]
+    const lines = lineDistances(pos);
+    const [sc, tr] = await Promise.allSettled([streetcars(pos), trains(pos, lines.filter(l => l.near <= NEAR_LINE))]);
+    let all = [...(sc.status === "fulfilled" ? sc.value.cars : []), ...(tr.status === "fulfilled" ? tr.value : [])]
       .sort((a, b) => a.d - b.d);
+    // no distance cap: check farther lines whose trains could still be among the 5 nearest
+    const d5 = all.length >= SHOW ? all[SHOW - 1].d : Infinity;
+    const extra = lines.filter(l => l.near > NEAR_LINE && l.near - 1500 < d5);
+    if (extra.length) all = all.concat(await trains(pos, extra).catch(() => [])).sort((a, b) => a.d - b.d);
     const top = all.slice(0, SHOW);
     await describeStreetcars(pos, top.filter(v => v.kind === "sc")).catch(() => {});
     const far = top.length ? top[top.length - 1].d : 1000;
     const outer = NICE.find(n => n >= far * 1.12) || Math.ceil(far * 1.12 / 1000) * 1000;
-    const busesInRange = sc.status === "fulfilled" ? sc.value.buses.filter(b => b.d <= Math.min(outer, 1500)).length : 0;
+    const busesInRange = sc.status === "fulfilled" ? sc.value.buses.filter(b => b.d <= outer).length : 0;
 
     const wait = MIN_SCAN_MS - (Date.now() - t0); if (wait > 0) await sleep(wait);
     btn.classList.remove("scanning"); btn.classList.add("has-result");
@@ -394,7 +402,7 @@ async function ping() {
     renderList(pos, top);
 
     const notes = [`Updated ${new Date().toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit", timeZone: "America/Toronto" })}`];
-    if (busesInRange) notes.push(`ignored ${busesInRange} replacement bus${busesInRange > 1 ? "es" : ""} nearby`);
+    if (busesInRange) notes.push(`ignored ${busesInRange} replacement bus${busesInRange > 1 ? "es" : ""} in range`);
     if (sc.status === "rejected") notes.push(`<span class="warn">streetcar feed unavailable</span>`);
     if (tr.status === "rejected") notes.push(`<span class="warn">train feed unavailable</span>`);
     if (pos.acc > 150) notes.push(`<span class="warn">location ±${Math.round(pos.acc)} m</span>`);
