@@ -1,10 +1,10 @@
-# TTC Rail Near Me
+# Rail Sonar
 
-One-tap iPhone home-screen button: nearest TTC **subway / LRT** trains and **streetcars**, with replacement buses filtered out.
+One big iPhone home-screen button. Ping → radar of the **5 nearest real TTC streetcars and subway/LRT trains**, with direction arrows, whether each is coming toward you or moving away, and its ETA at your nearest stop. Replacement buses are ignored.
 
 ## How "no replacement buses" works
-- **Streetcars** (UmoIQ/NextBus feed): TTC runs replacement buses under streetcar route numbers (501, 504, 506…). Every prediction carries a vehicle number; only TTC's streetcar fleet (#4400–4699, Flexity) is shown. Rows say how many buses were hidden, or "Buses only" when no real streetcar is coming.
-- **Subway & LRT** (Lines 1, 2, 4, 5, 6): TTC's Next Train Arrival System (`ntas.ttc.ca`), which tracks trains; shuttle buses never appear in it.
+- **Streetcars** (UmoIQ/NextBus live GPS): TTC runs replacement buses under streetcar route numbers (501, 504, 506…). Every vehicle has a fleet number; only TTC's streetcar fleet (#4400–4699, Flexity) is shown. The status line says how many buses were ignored.
+- **Subway & LRT** (Lines 1, 2, 4, 5, 6): TTC publishes no train GPS, so positions are estimated from TTC's Next Train Arrival System (`ntas.ttc.ca`) "next train in N min" at the platforms near you, walked back along the scheduled run times (`rail-lines.js`). Shuttle buses never appear in NTAS.
 
 Static page, no server, no API keys. Both feeds allow browser access (CORS).
 
@@ -16,9 +16,9 @@ Static page, no server, no API keys. Both feeds allow browser access (CORS).
 Test any location: `?lat=43.6455&lon=-79.3953`.
 
 ## Updating station data
-Subway/LRT platforms come from TTC GTFS (`rail-stations.js`). When stations change:
+Subway/LRT platform order and run times come from TTC GTFS (`rail-lines.js`). When stations change:
 ```
 curl -L -o gtfs.zip https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/7795b45e-e65a-4465-81fc-c36b9dfff169/resource/cfb6b2b8-6191-41e3-bda1-b175c51148cb/download/opendata_ttc_schedules.zip
-unzip gtfs.zip -d gtfs && python3 tools/build_rail_stations.py gtfs > rail-stations.js
+unzip gtfs.zip -d gtfs && python3 tools/build_rail_lines.py gtfs > rail-lines.js
 ```
-Streetcar stops are fetched live and cached for 6 h.
+Streetcar routes/stops are fetched live and cached (6 h).
