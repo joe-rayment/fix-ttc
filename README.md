@@ -1,6 +1,6 @@
 # Rail Sonar
 
-One big iPhone home-screen button. Ping → radar of the **5 nearest real TTC streetcars and subway/LRT trains**, with direction arrows, whether each is coming toward you or moving away, and its ETA at your nearest stop. Replacement buses are ignored.
+Full-screen sonar for iPhone. You are the centre; tap it to ping. The **5 nearest real TTC streetcars and subway/LRT trains** appear as dots with direction arrows (dimmed = moving away). Tap a dot for route, direction, ETA at your nearest stop, distance, car number and walking directions. Replacement buses are ignored.
 
 ## How "no replacement buses" works
 - **Streetcars** (UmoIQ/NextBus live GPS): TTC runs replacement buses under streetcar route numbers (501, 504, 506…). Every vehicle has a fleet number; only TTC's streetcar fleet (#4400–4699, Flexity) is shown. The status line says how many buses were ignored.
