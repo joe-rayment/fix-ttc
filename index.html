@@ -65,6 +65,7 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 .blip.away .vis{opacity:.45}
 .bliplbl{font:800 14px -apple-system,system-ui,sans-serif;fill:#fff;paint-order:stroke;stroke:#06110d;stroke-width:4px;stroke-linejoin:round}
 .ctx{opacity:.35;pointer-events:none}
+.buslbl{fill:#a9b8b2;font-size:12px;font-weight:700}
 .selring{fill:none;stroke:#fff;stroke-width:2;animation:sel 1.2s ease-in-out infinite alternate}
 @keyframes sel{from{opacity:1}to{opacity:.35}}
 
@@ -79,10 +80,16 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 .sh-title{flex:1;min-width:0;font-weight:700;font-size:17px}
 .sh-title .to{display:block;font-weight:400;font-size:14px;color:var(--muted)}
 .x{flex:none;width:32px;height:32px;border-radius:50%;border:0;background:#ffffff12;color:var(--muted);font-size:20px;line-height:1;cursor:pointer}
-.sh-big{font-size:20px;font-weight:700;margin:12px 0 4px}
+.sh-big{font-size:20px;font-weight:700;margin:8px 0 4px}
 .sh-big.ok{color:var(--sonar)}
 .sh-big.away{color:var(--muted)}
 .sh-meta{font-size:14px;color:var(--muted)}
+.sh-id{margin-top:12px;font-size:15px;color:var(--ink);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sh-id b{font-size:18px;letter-spacing:.02em}
+.chip{display:inline-block;padding:3px 8px;border-radius:999px;font-size:12.5px;font-weight:700}
+.chip.ok{background:#38e39a22;color:var(--sonar)}
+.chip.warn{background:#ffb34722;color:var(--warn)}
+.busbig{color:var(--warn)}
 .sh-link{display:inline-block;margin-top:12px;color:var(--sonar);font-weight:600;font-size:15px;text-decoration:none}
 #info p{margin:0 0 8px;font-size:14px;color:var(--muted);line-height:1.5}
 #info p:first-of-type{margin-top:10px}
@@ -100,8 +107,12 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
   <div class="sh-head"><div class="sh-title">Rail Sonar</div><button class="x" type="button" data-close aria-label="Close">×</button></div>
   <p>The centre is you. Tap it to ping; tap a dot for details. North is up. The 5 nearest are labelled, others are faint.</p>
   <p>Only real streetcars (TTC fleet #4400–4699) and subway/LRT trains are shown. Replacement buses running under streetcar
-    route numbers are ignored. Arrows show direction of travel; dimmed dots are moving away from you.</p>
-  <p>Streetcar positions are live GPS. Train positions are estimated from TTC's next-train times (marked ~).
+    route numbers never count toward the 5 nearest; within 150 m they appear as grey ✕ squares so you can check the
+    vehicle in front of you. Arrows show direction of travel; dimmed dots are moving away from you.</p>
+  <p>Verify: ping when a vehicle is at your stop. Its card opens automatically with its fleet number, which is painted on
+    the vehicle. Streetcar positions are ~10 s old GPS, nudged forward by speed; expect ~10–20 m when stopped and
+    ~20–50 m when moving.</p>
+  <p>Train positions are estimated from TTC's next-train times (marked ~).
     Data © Toronto Transit Commission.</p>
 </section>
 
@@ -116,6 +127,8 @@ const isStreetcar = id => { const n = Number(id); return n >= 4400 && n <= 4699;
 const SHOW = 5;              // blips/rows to report
 const NEAR_LINE = 3000;      // rail lines this close are always checked; farther ones only if they could beat the 5th-nearest
 const STALE_S = 600;         // drop streetcars whose GPS report is older than this
+const VERIFY_M = 150;        // replacement buses this close are shown (grey) so you can check the vehicle in front of you
+const HERE_M = 60;           // a vehicle this close opens its card automatically after a ping
 const MIN_SCAN_MS = 1000;    // let the sweep turn at least this long — it's a sonar
 
 // ---- helpers --------------------------------------------------------------
@@ -211,6 +224,16 @@ function routeConfig(tag) {
   });
 }
 
+// UmoIQ GPS is ~10 s old by the time you see it. Moving vehicles are advanced 0.6 × speed × age along
+// their heading — measured against later reports this roughly halves the position error.
+function deadReckon(v) {
+  const p = { lat: +v.lat, lon: +v.lon }, sp = +v.speedKmHr / 3.6, h = +v.heading, age = +v.secsSinceReport;
+  if (sp > 0.8 && h >= 0 && age > 0 && age <= 60) {
+    const d = Math.min(0.6 * sp * age, 150);
+    p.lat += d * Math.cos(h * rad) / 110540; p.lon += d * Math.sin(h * rad) / (111320 * Math.cos(p.lat * rad));
+  }
+  return p;
+}
 async function streetcars(pos) {
   const routes = await streetcarRoutes();
   const lists = await Promise.all(routes.map(r =>
@@ -218,17 +241,18 @@ async function streetcars(pos) {
   if (lists.every(l => l === null)) throw new Error("streetcar feed unreachable");
   const cars = new Map(), buses = [];
   for (const v of lists.flat().filter(Boolean)) {
-    const p = { lat: +v.lat, lon: +v.lon }, d = meters(pos, p);
-    if (!isStreetcar(v.id)) { buses.push({ d, route: v.routeTag }); continue; }
-    if (!v.dirTag || +v.secsSinceReport > STALE_S || cars.has(v.id)) continue; // no dirTag = not in service
-    const hdg = +v.heading;
-    cars.set(v.id, { kind: "sc", id: v.id, route: v.routeTag, dirTag: v.dirTag, ...p, d,
-      heading: hdg >= 0 ? hdg : null, age: +v.secsSinceReport });
+    if (+v.secsSinceReport > STALE_S) continue;
+    const p = deadReckon(v), d = meters(pos, p), hdg = +v.heading;
+    const o = { id: v.id, route: v.routeTag, dirTag: v.dirTag, ...p, d, heading: hdg >= 0 ? hdg : null,
+      age: +v.secsSinceReport, speed: +v.speedKmHr };
+    if (!isStreetcar(v.id)) { if (!buses.some(b => b.id === v.id)) buses.push({ kind: "bus", ...o }); continue; }
+    if (!v.dirTag || cars.has(v.id)) continue; // no dirTag = not in service
+    cars.set(v.id, { kind: "sc", ...o });
   }
   return { cars: [...cars.values()], buses };
 }
 
-async function describeStreetcars(pos, list) {
+async function describeStreetcars(pos, list, withEta = true) {
   const cfg = {};
   await Promise.all([...new Set(list.map(c => c.route))].map(async r => { cfg[r] = await routeConfig(r).catch(() => null); }));
   const want = new Map();
@@ -236,7 +260,7 @@ async function describeStreetcars(pos, list) {
     const rc = cfg[c.route];
     c.routeName = rc ? rc.title.replace(/^\d+\s*/, "") : "";
     const idx = String(c.dirTag).split("_")[1];
-    const dir = rc && (rc.dirs.find(d => d.tag === c.dirTag) || rc.dirs.find(d => d.idx === idx && !d.bus) || rc.dirs.find(d => d.idx === idx));
+    const dir = rc && c.dirTag && (rc.dirs.find(d => d.tag === c.dirTag) || rc.dirs.find(d => d.idx === idx && !d.bus) || rc.dirs.find(d => d.idx === idx));
     if (dir) { c.dirName = dir.name; c.dest = dir.dest; }
     c.approaching = c.heading == null ? null : angDiff(c.heading, bearing(c, pos)) < 90;
     // nearest stop to you on this car's direction: is the car before it (coming) or past it? + ask its ETA there
@@ -257,7 +281,7 @@ async function describeStreetcars(pos, list) {
       }
     }
   }
-  if (!want.size) return;
+  if (!want.size || !withEta) return;
   const keys = [...want.keys()];
   const q = ks => "command=predictionsForMultiStops&a=ttc&" + ks.map(k => `stops=${k}`).join("&");
   let preds;
@@ -330,9 +354,9 @@ let last = null;       // { pos, top, ctx, outer, buses }
 let sel = null;        // the vehicle whose details are open
 let busy = false, lastPing = 0;
 
-const colorOf = v => v.kind === "sc" ? "var(--sc)" : v.color;
-const labelOf = v => v.kind === "sc" ? v.route : v.line;
-const keyOf = v => v.kind === "sc" ? "sc" + v.id : null;
+const colorOf = v => v.kind === "sc" ? "var(--sc)" : v.kind === "bus" ? "#8a9a94" : v.color;
+const labelOf = v => v.kind === "train" ? v.line : v.route;
+const keyOf = v => v.kind === "train" ? null : v.kind + v.id;
 const tapped = () => { try { return localStorage.getItem("railsonar.tapped") === "1"; } catch { return false; } };
 
 const safeEl = Object.assign(document.createElement("div"), { style: "position:fixed;visibility:hidden;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)" });
@@ -388,26 +412,42 @@ function render(animate) {
       cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="${colorOf(v)}"/>`;
   }
 
-  // positions (pushed out from under the ping button) + label nudging for bunched vehicles
-  const pts = top.map(v => {
-    let [x, y] = project(pos, v, s); const h = Math.hypot(x, y);
-    if (h < BTN_CLEAR) { if (h < 1) { x = 0; y = -BTN_CLEAR; } else { x *= BTN_CLEAR / h; y *= BTN_CLEAR / h; } }
-    return [x, y];
+  // markers: the 5 nearest + replacement buses right around you (grey, so the vehicle in front of you is never just missing)
+  const items = [...top.map((v, i) => ({ v, attr: `data-i="${i}"` })), ...last.close.map((v, i) => ({ v, attr: `data-b="${i}"` }))];
+  items.forEach(it => { [it.x, it.y] = project(pos, it.v, s); it.h = Math.hypot(it.x, it.y); });
+  // anything under the ping button is fanned out around its rim, keeping its bearing where possible
+  const RIM = BTN_CLEAR + 12, inner = items.filter(it => it.h < RIM);
+  inner.forEach(it => { it.a = it.h < 1 ? Math.PI / 2 : Math.atan2(it.y, it.x); });
+  for (let pass = 0; pass < 30 && inner.length > 1; pass++) {
+    inner.sort((a, b) => a.a - b.a);
+    inner.forEach((it, k) => {
+      const nx = inner[(k + 1) % inner.length]; let d = nx.a - it.a; if (k === inner.length - 1) d += 2 * Math.PI;
+      if (d < 0.8) { it.a -= (0.8 - d) / 2; nx.a += (0.8 - d) / 2; }
+    });
+  }
+  inner.forEach(it => { it.x = RIM * Math.cos(it.a); it.y = RIM * Math.sin(it.a); it.rim = true; });
+  // nudge labels of bunched markers apart (nearest keeps its spot)
+  const placed = [];
+  items.forEach(it => {
+    let dy = 5; while (placed.some(([px, py]) => Math.abs(px - it.x) < 38 && Math.abs(py - (it.y + dy)) < 16)) dy += 16;
+    placed.push([it.x, it.y + dy]); it.ly = dy;
   });
-  const placed = [], ly = [];
-  pts.forEach(([x, y], i) => {
-    let dy = 5; while (placed.some(([px, py]) => Math.abs(px - x) < 38 && Math.abs(py - (y + dy)) < 16)) dy += 16;
-    placed.push([x, y + dy]); ly[i] = dy;
-  });
-  for (let i = top.length - 1; i >= 0; i--) {
-    const v = top[i], [x, y] = pts[i];
-    const arrow = v.heading == null ? "" : `<path d="M0,-22 L6.5,-12 L-6.5,-12 Z" fill="${colorOf(v)}" transform="rotate(${v.heading.toFixed(0)})"/>`;
-    g += `<g class="blip ${v.approaching === false ? "away" : ""}" data-i="${i}" role="button" aria-label="${esc(labelOf(v))} details"
-        style="animation-delay:${Math.round(1100 * Math.hypot(x, y) / G.diag)}ms" transform="translate(${x.toFixed(1)},${y.toFixed(1)})">
-      <circle r="28" fill="transparent"/>
-      ${v === sel ? `<circle class="selring" r="17"/>` : ""}
-      <g class="vis">${arrow}<circle r="9.5" fill="${colorOf(v)}" stroke="#06110d" stroke-width="2.4"/></g>
-      <text class="bliplbl" x="14" y="${ly[i]}">${esc(labelOf(v))}</text></g>`;
+  for (const it of [...items].reverse()) { // buses drawn under, nearest on top
+    const v = it.v, ring = v === sel ? `<circle class="selring" r="17"/>` : "";
+    const lx = it.rim && it.x < -8 ? `x="-14" text-anchor="end"` : `x="14"`; // rim labels point away from the button
+    const at = `transform="translate(${it.x.toFixed(1)},${it.y.toFixed(1)})" style="animation-delay:${Math.round(1100 * Math.hypot(it.x, it.y) / G.diag)}ms"`;
+    if (v.kind === "bus") {
+      g += `<g class="blip bus" ${it.attr} role="button" aria-label="replacement bus details" ${at}><circle r="26" fill="transparent"/>${ring}
+        <rect x="-8.5" y="-8.5" width="17" height="17" rx="3" fill="#06110d" stroke="#8a9a94" stroke-width="2.4"/>
+        <path d="M-4,-4 L4,4 M4,-4 L-4,4" stroke="#8a9a94" stroke-width="2.2" stroke-linecap="round"/>
+        <text class="bliplbl buslbl" ${lx} y="${it.ly}">bus</text></g>`;
+    } else {
+      const arrow = v.heading == null ? "" : `<path d="M0,-22 L6.5,-12 L-6.5,-12 Z" fill="${colorOf(v)}" transform="rotate(${v.heading.toFixed(0)})"/>`;
+      g += `<g class="blip ${v.approaching === false ? "away" : ""}" ${it.attr} role="button" aria-label="${esc(labelOf(v))} details" ${at}>
+        <circle r="28" fill="transparent"/>${ring}
+        <g class="vis">${arrow}<circle r="9.5" fill="${colorOf(v)}" stroke="#06110d" stroke-width="2.4"/></g>
+        <text class="bliplbl" ${lx} y="${it.ly}">${esc(labelOf(v))}</text></g>`;
+    }
   }
   if (animate) g += `<circle class="ripple" r="${G.diag.toFixed(0)}"/>`;
   svg.innerHTML = g;
@@ -418,6 +458,7 @@ function renderSheet() {
   document.body.classList.toggle("sheet-open", !!sel);
   if (!sel) { sh.hidden = true; return; }
   const v = sel, sc = v.kind === "sc";
+  if (v.kind === "bus") return busSheet(v);
   const badge = sc ? `<span class="badge" style="background:var(--sc);color:#fff">${esc(v.route)}</span>`
                    : `<span class="badge" style="background:${v.color};color:${v.text}">${esc(v.line)}</span>`;
   const dir = v.dirName ? (sc ? `${v.dirName}bound` : v.dirName) : "";
@@ -429,15 +470,29 @@ function renderSheet() {
   else { big = "Direction unknown"; cls = "away"; }
   const brg = bearing(last.pos, v);
   const meta = [`${sc ? "" : "~"}${fmtDist(v.d)} ${compass(brg)} of you`];
-  if (sc) { meta.push(`car ${esc(v.id)}`); meta.push(`GPS ${v.age < 90 ? v.age + " s" : Math.round(v.age / 60) + " min"} ago`); }
+  if (sc) meta.push(gpsText(v));
   else meta.push("position estimated from TTC next-train times");
+  const verify = sc ? `<div class="sh-id"><span class="chip ok">✓ Streetcar</span> car <b>${esc(v.id)}</b>${v.here ? " · the number on the one in front of you should match" : ""}</div>` : "";
   const link = v.stop && v.stop.lat != null
     ? `<a class="sh-link" href="https://maps.apple.com/?daddr=${v.stop.lat},${v.stop.lon}&dirflg=w" target="_blank" rel="noopener">Walk to ${esc(stopName)} ↗</a>` : "";
   sh.innerHTML = `<div class="sh-head">${badge}
       <div class="sh-title">${esc(v.routeName || "")}${dir ? ` · ${esc(dir)}` : ""}${v.dest ? `<span class="to">→ ${esc(v.dest)}</span>` : ""}</div>
       <button class="x" type="button" data-close aria-label="Close">×</button></div>
-    <div class="sh-big ${cls}">${big}</div>
+    ${verify}<div class="sh-big ${cls}">${big}</div>
     <div class="sh-meta">${meta.join(" · ")}</div>${link}`;
+  sh.hidden = false;
+}
+const gpsText = v => `GPS ${v.age < 90 ? v.age + " s" : Math.round(v.age / 60) + " min"} ago${v.speed > 3 ? `, ${Math.round(v.speed)} km/h` : ", stopped"}`;
+function busSheet(v) {
+  const sh = $("#sheet"), brg = bearing(last.pos, v);
+  const dir = v.dirName ? ` · ${esc(v.dirName)}bound` : "";
+  sh.innerHTML = `<div class="sh-head"><span class="badge" style="background:#33413c;color:#cfd8d4">${esc(v.route)}</span>
+      <div class="sh-title">${esc(v.routeName || "Route " + v.route)}${dir}${v.dest ? `<span class="to">→ ${esc(v.dest)}</span>` : ""}</div>
+      <button class="x" type="button" data-close aria-label="Close">×</button></div>
+    <div class="sh-id"><span class="chip warn">✕ Replacement bus</span> bus <b>${esc(v.id)}</b></div>
+    <div class="sh-big busbig">Not a streetcar</div>
+    <div class="sh-meta">${fmtDist(v.d)} ${compass(brg)} of you · ${gpsText(v)}</div>
+    <div class="sh-meta" style="margin-top:6px">TTC is running this bus under streetcar route ${esc(v.route)}. It never counts toward the 5 nearest.</div>`;
   sh.hidden = false;
 }
 
@@ -462,14 +517,19 @@ async function ping() {
     const extra = lines.filter(l => l.near > NEAR_LINE && l.near - 1500 < d5);
     if (extra.length) all = all.concat(await trains(pos, extra).catch(() => [])).sort((a, b) => a.d - b.d);
     const top = all.slice(0, SHOW);
-    await describeStreetcars(pos, top.filter(v => v.kind === "sc")).catch(() => {});
+    const close = sc.status === "fulfilled" ? sc.value.buses.filter(b => b.d <= VERIFY_M).sort((a, b) => a.d - b.d) : [];
+    await Promise.all([describeStreetcars(pos, top.filter(v => v.kind === "sc")).catch(() => {}),
+      describeStreetcars(pos, close, false).catch(() => {})]);
     const far = top.length ? top[top.length - 1].d : 0;
     const busesNear = sc.status === "fulfilled" ? sc.value.buses.filter(b => b.d <= Math.max(far * 1.2, 500)).length : 0;
 
     const wait = MIN_SCAN_MS - (Date.now() - t0); if (wait > 0) await sleep(wait);
     const prev = sel && keyOf(sel);
-    last = { pos, top, ctx: all.slice(SHOW) };
-    sel = prev ? top.find(v => keyOf(v) === prev) || null : null;
+    last = { pos, top, ctx: all.slice(SHOW), close };
+    sel = prev ? [...top, ...close].find(v => keyOf(v) === prev) || null : null;
+    // something right next to you (the vehicle at your stop?) → open its card so you can check its number
+    const here = [...top, ...close].filter(v => v.kind !== "train" && v.d <= HERE_M + Math.min(pos.acc || 0, 40)).sort((a, b) => a.d - b.d)[0];
+    if (here && !sel) { here.here = true; sel = here; }
     document.body.classList.remove("scanning");
     render(true); renderSheet(); setHint();
 
@@ -488,8 +548,8 @@ async function ping() {
 // ---- events ---------------------------------------------------------------
 $("#ping").addEventListener("click", e => { e.stopPropagation(); ping(); });
 $("#radar").addEventListener("click", e => {
-  const g = e.target.closest(".blip[data-i]");
-  sel = g && last ? last.top[+g.dataset.i] : null;
+  const g = e.target.closest(".blip[data-i],.blip[data-b]");
+  sel = g && last ? (g.dataset.b != null ? last.close[+g.dataset.b] : last.top[+g.dataset.i]) : null;
   if (sel) { try { localStorage.setItem("railsonar.tapped", "1"); } catch {} $("#info").hidden = true; }
   render(false); renderSheet(); setHint();
 });
