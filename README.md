@@ -1,0 +1,24 @@
+# Rail Sonar
+
+Full-screen sonar for iPhone. You are the centre; tap it to ping. The **5 nearest real TTC streetcars and subway/LRT trains** appear as dots with direction arrows (dimmed = moving away). Tap a dot for route, direction, ETA at your nearest stop, distance, car number and walking directions. Replacement buses are ignored.
+
+## How "no replacement buses" works
+- **Streetcars** (UmoIQ/NextBus live GPS): TTC runs replacement buses under streetcar route numbers (501, 504, 506…). Every vehicle has a fleet number; only TTC's streetcar fleet (#4400–4699, Flexity) is shown. The status line says how many buses were ignored.
+- **Subway & LRT** (Lines 1, 2, 4, 5, 6): TTC publishes no train GPS, so positions are estimated from TTC's Next Train Arrival System (`ntas.ttc.ca`) "next train in N min" at the platforms near you, walked back along the scheduled run times (`rail-lines.js`). Shuttle buses never appear in NTAS.
+
+Static page, no server, no API keys. Both feeds allow browser access (CORS).
+
+## Install on iPhone
+1. Enable GitHub Pages: repo **Settings → Pages → Build and deployment → Deploy from a branch →** pick the branch, `/ (root)` → Save.
+2. Open the Pages URL in **Safari** → Share → **Add to Home Screen**. Allow location.
+3. Optional: Shortcuts app → new shortcut → *Open URLs* (the Pages URL) → assign to the Action Button / Lock Screen / Control Center.
+
+Test any location: `?lat=43.6455&lon=-79.3953`.
+
+## Updating station data
+Subway/LRT platform order and run times come from TTC GTFS (`rail-lines.js`). When stations change:
+```
+curl -L -o gtfs.zip https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/7795b45e-e65a-4465-81fc-c36b9dfff169/resource/cfb6b2b8-6191-41e3-bda1-b175c51148cb/download/opendata_ttc_schedules.zip
+unzip gtfs.zip -d gtfs && python3 tools/build_rail_lines.py gtfs > rail-lines.js
+```
+Streetcar routes/stops are fetched live and cached (6 h).
