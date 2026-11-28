@@ -1,0 +1,13 @@
+
+# claude_docker
+.claude-dev/
+.claude-dev-snapshots/
+/claude-dev
+.mcp.json
+attachments/
+.claude/logs/
+architecture.svg
+__pycache__/
+.agents/skills/orchestration/
+.claude/skills/orchestration
+skills-lock.json
