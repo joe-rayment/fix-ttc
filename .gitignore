@@ -11,3 +11,9 @@ __pycache__/
 .agents/skills/orchestration/
 .claude/skills/orchestration
 skills-lock.json
+
+# Beads / Dolt files (added by bd init)
+.dolt/
+*.db
+.beads-credential-key
+.beads/proxieddb/

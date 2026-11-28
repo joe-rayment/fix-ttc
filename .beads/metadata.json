@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "ttc_radar",
+  "project_id": "a9cdc6ef-33ba-485e-8d29-9f07c5334168"
+}
