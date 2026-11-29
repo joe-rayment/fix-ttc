@@ -13,7 +13,15 @@ Static page, no server, no API keys. Both feeds allow browser access (CORS).
 2. Open the Pages URL in **Safari** → Share → **Add to Home Screen**. Allow location.
 3. Optional: Shortcuts app → new shortcut → *Open URLs* (the Pages URL) → assign to the Action Button / Lock Screen / Control Center.
 
-Test any location: `?lat=43.6455&lon=-79.3953`.
+### No location prompts: launch from a Shortcut
+iOS can re-ask for location in home-screen web apps. To avoid that, let the Shortcuts app get your location (permission granted once) and pass it in:
+1. Shortcuts → **+** → add **Get Current Location**.
+2. Add **Open URLs** with `https://<your-pages-url>/?lat=`[Current Location → Latitude]`&lon=`[Current Location → Longitude].
+3. Add the shortcut to the Home Screen or the Action Button. On first run choose **Always Allow**.
+
+The page uses that position for 2 minutes, then switches to live location if Safari already allows it, otherwise it keeps the launch position and says how old it is.
+
+Test any location: `?lat=43.6455&lon=-79.3953&fixed`.
 
 ## Updating station data
 Subway/LRT platform order and run times come from TTC GTFS (`rail-lines.js`). When stations change:

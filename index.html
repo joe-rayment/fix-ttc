@@ -180,9 +180,30 @@ function store(key, ttl, fn) {
   return fn().then(v => { try { localStorage.setItem(k, JSON.stringify({ t: Date.now(), v })); } catch {} return v; });
 }
 
-function getPosition() {
+// Launch position. An iOS Shortcut can get your location natively (permission granted once) and open
+// …/?lat=..&lon=.. so the page never has to ask Safari for location. The coordinates are used for the
+// first couple of minutes, then removed from the address so a reload or bookmark can't reuse an old spot.
+const LAUNCH_FRESH_MS = 120000;
+const launch = (() => {
   const q = new URLSearchParams(location.search);
-  if (q.has("lat") && q.has("lon")) return Promise.resolve({ lat: +q.get("lat"), lon: +q.get("lon"), acc: 0 });
+  const num = k => parseFloat(String(q.get(k) || "").replace(",", ".")); // some locales write 43,65
+  const lat = num("lat"), lon = num("lon");
+  if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  const fixed = q.has("fixed"); // testing: never goes stale, stays in the address
+  if (!fixed) { try { history.replaceState(null, "", location.pathname); } catch {} }
+  return { lat, lon, t: Date.now(), fixed };
+})();
+async function liveAllowed() { // true only if asking for live location would not show a prompt
+  try { return (await navigator.permissions.query({ name: "geolocation" })).state === "granted"; } catch { return false; }
+}
+async function getPosition() {
+  if (!launch) return livePosition();
+  const age = Date.now() - launch.t;
+  if (launch.fixed || age < LAUNCH_FRESH_MS) return { lat: launch.lat, lon: launch.lon, acc: 0 };
+  if (await liveAllowed()) { try { return await livePosition(); } catch {} }
+  return { lat: launch.lat, lon: launch.lon, acc: 0, staleMin: Math.max(1, Math.round(age / 60000)) };
+}
+function livePosition() {
   return new Promise((res, rej) => {
     if (!navigator.geolocation) return rej(new Error("Location isn't available in this browser."));
     navigator.geolocation.getCurrentPosition(
@@ -538,6 +559,7 @@ async function ping() {
     if (sc.status === "rejected") notes.push(`<span class="warn">streetcar feed down</span>`);
     if (tr.status === "rejected") notes.push(`<span class="warn">train feed down</span>`);
     if (pos.acc > 150) notes.push(`<span class="warn">location ±${Math.round(pos.acc)} m</span>`);
+    if (pos.staleMin) notes.push(`<span class="warn">your location is ${pos.staleMin} min old, relaunch to refresh</span>`);
     $("#status").innerHTML = notes.join(" · ");
   } catch (e) {
     document.body.classList.remove("scanning");
