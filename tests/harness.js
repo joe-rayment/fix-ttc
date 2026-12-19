@@ -52,8 +52,8 @@ async function record(page, store) {
 }
 
 // A phone with optional iOS-style compass permission and/or the iPhone app bridge.
-async function phone(browser, { ios = false, native = false, device = "iPhone 13" } = {}) {
-  const ctx = await browser.newContext({ ...devices[device] });
+async function phone(browser, { ios = false, native = false, device = "iPhone 13", reducedMotion = "no-preference" } = {}) {
+  const ctx = await browser.newContext({ ...devices[device], reducedMotion });
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));

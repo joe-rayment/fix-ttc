@@ -30,9 +30,10 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 #radar{position:absolute;inset:0;width:100%;height:100%;touch-action:manipulation}
 #sweep{position:absolute;left:50%;top:calc(50% + var(--cy, 0px));width:var(--D);height:var(--D);margin:calc(var(--D) / -2) 0 0 calc(var(--D) / -2);
   border-radius:50%;opacity:0;pointer-events:none;transition:opacity .25s;
-  background:conic-gradient(from 0deg,#38e39a00 0deg,#38e39a00 300deg,#38e39a38 352deg,#38e39abb 360deg)}
-.scanning #sweep{opacity:1;animation:spin 1.6s linear infinite}
-@keyframes spin{to{transform:rotate(360deg)}}
+  background:conic-gradient(from 0deg,#38e39a00 0deg,#38e39a00 290deg,#38e39a30 350deg,#38e39a99 360deg)}
+#sweep::after{content:"";position:absolute;left:calc(50% - 1px);top:0;width:2px;height:50%;
+  background:linear-gradient(to bottom,#38e39a55,#5dffb6 70%,#5dffb6)}
+.sweeping #sweep{opacity:1}
 
 #ping{position:absolute;left:50%;top:calc(50% + var(--cy, 0px));width:84px;height:84px;margin:-42px 0 0 -42px;border-radius:50%;padding:0;
   border:2px solid var(--sonar);background:radial-gradient(circle,#1d5a42 0%,#0d2a1f 70%);color:var(--sonar);
@@ -68,13 +69,10 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 .ringlbl{fill:var(--sonar);opacity:.7;font:600 11px -apple-system,system-ui,sans-serif;paint-order:stroke;stroke:#0a1d16;stroke-width:3px}
 .north{fill:var(--sonar);font:800 13px -apple-system,system-ui,sans-serif}
 .acc{fill:#38e39a14;stroke:#38e39a44;stroke-width:1}
-.ripple{fill:none;stroke:var(--sonar);stroke-width:2;transform-box:view-box;transform-origin:0 0;opacity:0;animation:ripple 1.1s ease-out forwards}
-@keyframes ripple{from{transform:scale(.03);opacity:1}to{transform:scale(1);opacity:0}}
-.anim .blip{opacity:0;animation:blip .45s ease-out forwards}
-@keyframes blip{from{opacity:0}to{opacity:1}}
+#ghosts{pointer-events:none}
 .blip{cursor:pointer}
-.blip.away .vis{opacity:.85}
-.blip.away .bliplbl{fill:#9fb3ab;font-weight:600}
+.away .vis{opacity:.85}
+.away .bliplbl{fill:#9fb3ab;font-weight:600}
 .halo{opacity:.22}
 .lg i{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 5px 0 0;vertical-align:-.5px}
 .lg .on{background:var(--ink);box-shadow:0 0 0 3px #e8f3ee33}
@@ -138,7 +136,8 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 <section id="sheet" class="sheet" hidden aria-live="polite"></section>
 <section id="info" class="sheet" hidden>
   <div class="sh-head"><div class="sh-title">Rail Sonar</div><button class="x" type="button" data-close aria-label="Close">×</button></div>
-  <p>The centre is you. Tap it to ping; tap a dot for details and which stop to walk to. The radar turns with your
+  <p>The centre is you. Tap it to ping: the radar line sweeps round once and each vehicle lights up as the line
+    reaches it. Tap a dot for details and which stop to walk to. The radar turns with your
     phone, so up is the way you're facing; tap the compass for north-up. The 5 nearest are labelled, others are faint;
     ones off the edge of the screen show their distance.</p>
   <p>Only real streetcars (TTC fleet #4400–4699) and subway/LRT trains are shown. Replacement buses running under streetcar
@@ -168,7 +167,7 @@ const NEAR_LINE = 3000;      // rail lines this close are always checked; farthe
 const STALE_S = 600;         // drop streetcars whose GPS report is older than this
 const VERIFY_M = 150;        // replacement buses this close are shown (grey) so you can check the vehicle in front of you
 const HERE_M = 60;           // a vehicle this close opens its card automatically after a ping
-const MIN_SCAN_MS = 1000;    // let the sweep turn at least this long — it's a sonar
+const MIN_SCAN_MS = 400;     // let the radar line turn a little before results start appearing
 
 // ---- helpers --------------------------------------------------------------
 const $ = s => document.querySelector(s);
@@ -509,7 +508,8 @@ function render(animate) {
   svg.setAttribute("viewBox", `${-G.w / 2} ${(-G.cy).toFixed(1)} ${G.w} ${G.h}`);
   document.body.style.setProperty("--D", `${Math.ceil(G.diag * 2)}px`);
   document.body.style.setProperty("--cy", `${(G.cy - G.h / 2).toFixed(1)}px`);
-  svg.classList.toggle("anim", !!animate);
+  if (animate) reveal = sweepAnim && sweepAnim.startTime != null && document.timeline.currentTime != null
+    ? { t: document.timeline.currentTime, phi: sweepPhase(), ghosts: ghostsOf() } : null;
   // "facing" wedge, shown when the radar turns with the phone
   const fr = G.diag, fx = fr * Math.sin(22 * rad), fy = -fr * Math.cos(22 * rad);
   let g = `<defs><radialGradient id="fovg" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="${fr.toFixed(0)}">
@@ -548,8 +548,7 @@ function render(animate) {
   for (const v of ctx) {
     const [x, y] = project(pos, v, s);
     if (Math.hypot(x, y) > G.diag) continue;
-    rot += `<circle class="${animate ? "blip " : ""}ctx" style="animation-delay:${Math.round(1100 * Math.hypot(x, y) / G.diag)}ms"
-      cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="${colorOf(v)}"/>`;
+    rot += `<circle class="ctx" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="${colorOf(v)}"/>`;
   }
 
   // markers: the 5 nearest + replacement buses right around you (grey, so the vehicle in front of you is never just missing)
@@ -558,7 +557,7 @@ function render(animate) {
   items.forEach((it, n) => { it.n = n; [it.x0, it.y0] = project(pos, it.v, s); it.base = it.v.kind === "bus" ? "bus" : labelOf(it.v); });
   for (const it of [...items].reverse()) { // buses drawn under, nearest on top
     const v = it.v, ring = v === sel ? `<circle class="selring" r="17"/>` : "";
-    const at = `data-n="${it.n}" style="animation-delay:${Math.round(1100 * Math.hypot(it.x0, it.y0) / G.diag)}ms"`;
+    const at = `data-n="${it.n}"`;
     if (v.kind === "bus") {
       blips += `<g class="blip bus" ${it.attr} role="button" aria-label="replacement bus details" ${at}><circle r="26" fill="transparent"/>${ring}
         <rect x="-8.5" y="-8.5" width="17" height="17" rx="3" fill="#06110d" stroke="#8a9a94" stroke-width="2.4"/>
@@ -583,13 +582,73 @@ function render(animate) {
         <text class="bliplbl"><tspan></tspan>${turn ? `<tspan class="stl">↩\uFE0E</tspan>` : ""}<tspan></tspan></text></g>`;
     }
   }
-  if (animate) blips += `<circle class="ripple" r="${G.diag.toFixed(0)}"/>`;
-  svg.innerHTML = g + `<g id="rot">${rot}</g>` + north + blips;
+  const ghosts = reveal ? `<g id="ghosts">${reveal.ghosts.map(gh => gh.html).join("")}</g>` : "";
+  svg.innerHTML = g + `<g id="rot">${rot}</g>` + north + ghosts + blips;
   for (const it of items) {
     it.el = svg.querySelector(`[data-n="${it.n}"]`); it.dir = it.el.querySelector(".dir"); it.txt = it.el.querySelector("text");
   }
   view = { G, items };
   place();
+  if (reveal) sweepReveal(svg, items);
+}
+
+// ---- the radar line: it turns while pinging, and each result appears as the line reaches it --------------------
+// Driven by the Web Animations API so the line's exact angle is known; every dot's fade-in (and the last ping's
+// dots fading out) is timed on the same clock to the moment the line passes its spot on screen.
+const SWEEP_MS = 1600;                                          // one turn of the line
+const CALM = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let sweepAnim = null, sweepOff = 0, reveal = null;
+const clockAngle = (x, y) => (Math.atan2(x, -y) / rad + 360) % 360; // on screen, clockwise from straight up
+const sweepPhase = () => ((document.timeline.currentTime - sweepAnim.startTime) % SWEEP_MS + SWEEP_MS) % SWEEP_MS / SWEEP_MS * 360;
+function sweepStart() {
+  if (CALM) return;
+  clearTimeout(sweepOff);
+  if (!sweepAnim) {
+    sweepAnim = $("#sweep").animate([{ transform: "rotate(0deg)" }, { transform: "rotate(360deg)" }], { duration: SWEEP_MS, iterations: Infinity });
+    sweepAnim.startTime = document.timeline.currentTime;
+  }
+  document.body.classList.add("sweeping");
+}
+function sweepEnd(after) { // once the line has made its pass: fade it, drop what the last ping showed
+  clearTimeout(sweepOff);
+  sweepOff = setTimeout(() => {
+    reveal = null; document.body.classList.remove("sweeping");
+    const gh = $("#ghosts"); if (gh) gh.remove();
+    sweepOff = setTimeout(() => { if (sweepAnim) sweepAnim.cancel(); sweepAnim = null; }, 300);
+  }, after);
+}
+function ghostsOf() { // the last ping's dots, where they are on screen now, to fade as the line passes over them
+  if (!view) return [];
+  const out = [];
+  for (const it of view.items) {
+    if (!it.el || !it.el.isConnected) continue;
+    const el = it.el.cloneNode(true);
+    for (const a of ["role", "aria-label", "data-i", "data-b", "data-n", "style"]) el.removeAttribute(a);
+    el.querySelectorAll(".selring").forEach(n => n.remove());
+    el.setAttribute("class", el.getAttribute("class").replace(/\bblip\b/, "gh"));
+    out.push({ html: el.outerHTML, a: clockAngle(it.x, it.y) });
+  }
+  const c = Math.cos(-dispH * rad), sn = Math.sin(-dispH * rad);
+  document.querySelectorAll("#rot .ctx").forEach(n => {
+    const x0 = +n.getAttribute("cx"), y0 = +n.getAttribute("cy"), x = x0 * c - y0 * sn, y = x0 * sn + y0 * c;
+    out.push({ html: `<circle class="ctx" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="${n.getAttribute("fill")}"/>`, a: clockAngle(x, y) });
+  });
+  return out;
+}
+function sweepReveal(svg, items) {
+  const when = a => ((a - reveal.phi + 360) % 360) / 360 * SWEEP_MS; // ms after the reveal began that the line is at a
+  const run = (el, opacity, delay) => {
+    const an = el.animate({ opacity }, { duration: 160, delay, fill: opacity[0] ? "forwards" : "backwards", easing: "ease-out" });
+    an.startTime = reveal.t; // on the line's clock; also keeps a re-render mid-sweep in step
+  };
+  items.forEach(it => run(it.el, [0, 1], when(clockAngle(it.x, it.y))));
+  const c = Math.cos(-dispH * rad), sn = Math.sin(-dispH * rad);
+  svg.querySelectorAll("#rot .ctx").forEach(n => {
+    const x0 = +n.getAttribute("cx"), y0 = +n.getAttribute("cy");
+    run(n, [0, 1], when(clockAngle(x0 * c - y0 * sn, x0 * sn + y0 * c)));
+  });
+  const old = svg.querySelectorAll("#ghosts > *");
+  reveal.ghosts.forEach((gh, k) => old[k] && run(old[k], [1, 0], when(gh.a)));
 }
 
 function place() {
@@ -800,7 +859,7 @@ function updateCompassUI() {
 async function ping() {
   if (busy) return; busy = true; lastPing = Date.now();
   const t0 = Date.now();
-  document.body.classList.add("scanning");
+  document.body.classList.add("scanning"); sweepStart();
   $("#status").textContent = "Pinging…";
   try {
     const pos = await getPosition();
@@ -828,6 +887,7 @@ async function ping() {
     if (here && !sel) { here.here = true; sel = here; }
     document.body.classList.remove("scanning");
     renderSheet(); render(true); setHint();
+    sweepEnd(reveal ? SWEEP_MS + 40 : 0);
 
     const notes = [new Date().toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit", timeZone: "America/Toronto" })];
     if (busesNear) notes.push(`ignored ${busesNear} replacement bus${busesNear > 1 ? "es" : ""}`);
@@ -837,7 +897,7 @@ async function ping() {
     if (pos.staleMin) notes.push(`<span class="warn">your location is ${pos.staleMin} min old${NATIVE ? "" : ", relaunch to refresh"}</span>`);
     $("#status").innerHTML = notes.join(" · ");
   } catch (e) {
-    document.body.classList.remove("scanning");
+    document.body.classList.remove("scanning"); sweepEnd(0);
     $("#status").innerHTML = `<span class="warn">${esc(e.message)}</span>`;
   } finally { busy = false; }
 }

@@ -188,6 +188,49 @@ test("short turns are judged against where the route's cars are actually going",
   await done(t);
 });
 
+// For each marker: how far (degrees) the radar line was from it at the moment it started to appear (or fade).
+const sweepMiss = (page, sel) => page.evaluate(sel => {
+  const line = document.querySelector("#sweep").getAnimations()[0], P = line.effect.getTiming().duration;
+  const b = document.querySelector("#ping").getBoundingClientRect(), cx = b.x + b.width / 2, cy = b.y + b.height / 2;
+  return [...document.querySelectorAll(sel)].map(el => {
+    const a = el.getAnimations()[0]; if (!a) return null; // already fully shown
+    const T = a.startTime + a.effect.getTiming().delay;
+    const lineAt = ((T - line.startTime) % P) / P * 360; // the line's angle then, clockwise from up
+    const r = el.querySelector("circle").getBoundingClientRect(); // the marker's tap circle, centred on it
+    const at = (Math.atan2(r.x + r.width / 2 - cx, cy - r.y - r.height / 2) * 180 / Math.PI + 360) % 360;
+    return Math.abs(((lineAt - at + 540) % 360) - 180);
+  }).filter(x => x != null);
+}, sel);
+
+test("ping: each dot appears as the radar line reaches it; the last ping's dots fade as it passes", async () => {
+  const t = await phone(browser);
+  t.missing = await replay(t.page, "king-spadina");
+  await t.page.goto(at("king-spadina"));
+  await ready(t.page);
+  const fresh = await sweepMiss(t.page, ".blip[data-i],.blip[data-b]");
+  assert.ok(fresh.length >= 3, `timed ${fresh.length} dots`);
+  assert.ok(fresh.every(d => d < 2), `dots appear ${fresh.map(Math.round)}° from the line`);
+  assert.equal(await t.page.$eval("#sweep", el => getComputedStyle(el).opacity), "1", "line visible while sweeping");
+  // after one turn the line fades and everything is showing
+  await t.page.waitForFunction(() => getComputedStyle(document.querySelector("#sweep")).opacity === "0", null, { timeout: 4000 });
+  assert.ok(await t.page.$$eval(".blip", els => els.every(el => getComputedStyle(el).opacity === "1")));
+  // ping again: what was on screen stays until the line passes over it
+  await tapEl(t.page, "#ping");
+  await t.page.waitForSelector("#ghosts > g", { state: "attached" });
+  const old = await sweepMiss(t.page, "#ghosts > g");
+  assert.ok(old.length >= 3 && old.every(d => d < 2), `old dots fade ${old.map(Math.round)}° from the line`);
+  await t.page.waitForFunction(() => !document.querySelector("#ghosts"), null, { timeout: 4000 });
+  await done(t);
+});
+
+test("ping with Reduce Motion on: no sweep, dots show at once", async () => {
+  const t = await open("king-spadina", { reducedMotion: "reduce" });
+  const r = await t.page.evaluate(() => ({ anims: [...document.querySelectorAll(".blip")].filter(el => el.getAnimations().length).length,
+    sweep: getComputedStyle(document.querySelector("#sweep")).opacity }));
+  assert.deepEqual(r, { anims: 0, sweep: "0" });
+  await done(t);
+});
+
 test("launch coordinates are removed from the address after use", async () => {
   const t = await open("king-spadina", {}, at("king-spadina", ""));
   assert.equal(new URL(t.page.url()).search, "");
