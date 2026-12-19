@@ -83,7 +83,10 @@ async function phone(browser, { ios = false, native = false, device = "iPhone 13
 
 const ready = page => page.waitForFunction(() => document.querySelectorAll(".blip[data-i]").length > 0, null, { timeout: 15000 });
 async function tapEl(page, selector) {
-  const b = await page.locator(selector).first().boundingBox();
+  let el = page.locator(selector).first();
+  // a radar marker: tap the dot (its touch target is the first circle), not the middle of dot + label, which can be empty space
+  if (await el.evaluate(n => n.matches(".blip"))) el = el.locator("circle").first();
+  const b = await el.boundingBox();
   await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
 }
 
