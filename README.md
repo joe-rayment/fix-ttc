@@ -26,7 +26,7 @@ The page detects the app (`window.RAIL_NATIVE`) and takes location/heading from 
 - **`.github/workflows/web.yml`**: on every push/PR touching `web/`, `tests/` or the build: builds `_site/` (stamps the commit + date, shown at the bottom of the ⓘ panel) and runs the end-to-end tests on an emulated iPhone, with TTC feeds replayed from `tests/fixtures/` so results don't depend on live traffic. On `main`, a green run deploys `_site/` to GitHub Pages. A red run deploys nothing.
 - **`.github/workflows/ios.yml`**: on changes to `ios/`: generates the Xcode project and compiles the app on a macOS runner. Optional TestFlight upload once set up (see [ios/README.md](ios/README.md)).
 
-One-time: **Settings → Pages → Build and deployment → Source: GitHub Actions.** (Until then the pipeline tests but skips the deploy with a warning.)
+Pages is set to **Settings → Pages → Source: GitHub Actions** (if it's ever switched back to a branch, the pipeline still tests but skips the deploy with a warning).
 
 Locally: `npm test` (needs `npm ci && npx playwright install chromium` once), `npm run serve` to try `_site/` in a browser, `npm run record` to re-record the feed fixtures after changing what the page requests.
 

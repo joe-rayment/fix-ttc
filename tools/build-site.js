@@ -17,4 +17,8 @@ const stamped = html
   .replace(/src="rail-lines\.js"/, `src="rail-lines.js?v=${sha}"`);
 if (!stamped.includes(`content="${sha} · `) || !stamped.includes(`rail-lines.js?v=${sha}`)) throw new Error("build stamp markers not found in web/index.html");
 fs.writeFileSync(file, stamped);
+// the site briefly lived at /web/; send old bookmarks and Home Screen icons to the root
+fs.mkdirSync(path.join(out, "web"));
+fs.writeFileSync(path.join(out, "web", "index.html"), `<!doctype html><meta charset="utf-8"><title>Rail Sonar</title>
+<script>location.replace("../" + location.search + location.hash)</script><a href="../">Rail Sonar</a>\n`);
 console.log(`_site/ built: ${fs.readdirSync(out).join(", ")} (build ${sha} · ${date})`);

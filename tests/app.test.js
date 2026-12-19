@@ -33,7 +33,7 @@ test("build is stamped and serves every web file", () => {
   const html = fs.readFileSync(path.join(SITE, "index.html"), "utf8");
   assert.match(html, /<meta name="build" content="[0-9a-f]{7} · \d{4}-\d{2}-\d{2}">/);
   assert.match(html, /src="rail-lines\.js\?v=[0-9a-f]{7}"/);
-  for (const f of ["rail-lines.js", "manifest.webmanifest", "icon-180.png", "icon-512.png"]) assert.ok(fs.existsSync(path.join(SITE, f)), f);
+  for (const f of ["rail-lines.js", "manifest.webmanifest", "icon-180.png", "icon-512.png", "web/index.html"]) assert.ok(fs.existsSync(path.join(SITE, f)), f);
 });
 
 test("rail data covers Lines 1, 2, 4, 5 and 6", () => {
