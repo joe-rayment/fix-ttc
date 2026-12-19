@@ -10,7 +10,11 @@ The radar turns with your phone: up is the way you're facing, so the dots line u
 
 Static page, no server, no API keys. Both feeds allow browser access (CORS).
 
-## Install on iPhone
+## iPhone app (personal, no prompts)
+`ios/` is a small native app that shows this same page but gets location and compass from iOS directly, so
+nothing asks for permission after the first run and private browsing doesn't matter. Setup: [ios/README.md](ios/README.md).
+
+## Install on iPhone (web)
 1. Enable GitHub Pages: repo **Settings → Pages → Build and deployment → Deploy from a branch →** pick the branch, `/ (root)` → Save.
 2. Open the Pages URL in **Safari** → Share → **Add to Home Screen**. Allow location.
 3. Optional: Shortcuts app → new shortcut → *Open URLs* (the Pages URL) → assign to the Action Button / Lock Screen / Control Center.

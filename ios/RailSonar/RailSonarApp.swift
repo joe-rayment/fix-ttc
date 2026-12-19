@@ -1,0 +1,160 @@
+// Rail Sonar — personal iPhone app.
+//
+// A full-screen web view of the same page that's on GitHub Pages, so every push to main updates the app
+// with no reinstall. The app supplies location and compass heading itself (Core Location), so the page
+// never shows a web permission prompt: iOS asks for location once, the first time the app runs.
+
+import CoreLocation
+import SwiftUI
+import WebKit
+
+let appURL = URL(string: "https://joe-rayment.github.io/fix-ttc/")!
+let background = UIColor(red: 0x06 / 255, green: 0x11 / 255, blue: 0x0D / 255, alpha: 1)
+
+@main
+struct RailSonarApp: App {
+    @Environment(\.scenePhase) private var phase
+    @State private var shell = Shell()
+
+    var body: some Scene {
+        WindowGroup {
+            SonarView(web: shell.web)
+                .ignoresSafeArea()
+                .background(Color(uiColor: background))
+                .preferredColorScheme(.dark)
+        }
+        .onChange(of: phase, initial: true) { _, p in shell.setActive(p == .active) }
+    }
+}
+
+struct SonarView: UIViewRepresentable {
+    let web: WKWebView
+    func makeUIView(context: Context) -> WKWebView { web }
+    func updateUIView(_ view: WKWebView, context: Context) {}
+}
+
+@MainActor
+final class Shell: NSObject, CLLocationManagerDelegate, WKNavigationDelegate, WKUIDelegate {
+    let web: WKWebView
+    private let location = CLLocationManager()
+    private var pageReady = false, loadFailed = false, active = false
+    private var lastFix: CLLocation?
+    private var lastHeading: Double?
+
+    override init() {
+        let config = WKWebViewConfiguration()
+        // tells the page to take location + heading from the app instead of asking the browser
+        config.userContentController.addUserScript(
+            WKUserScript(source: "window.RAIL_NATIVE = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        web = WKWebView(frame: .zero, configuration: config)
+        super.init()
+        web.isOpaque = false
+        web.backgroundColor = background
+        web.scrollView.backgroundColor = background
+        web.scrollView.isScrollEnabled = false
+        web.scrollView.bounces = false
+        web.scrollView.contentInsetAdjustmentBehavior = .never
+        web.allowsLinkPreview = false
+        web.navigationDelegate = self
+        web.uiDelegate = self
+        web.load(URLRequest(url: appURL))
+
+        location.delegate = self
+        location.desiredAccuracy = kCLLocationAccuracyBest
+        location.distanceFilter = 5
+        location.headingFilter = 1
+        location.requestWhenInUseAuthorization()
+    }
+
+    func setActive(_ isActive: Bool) {
+        active = isActive
+        if isActive {
+            if loadFailed { loadFailed = false; web.load(URLRequest(url: appURL)) }
+            startUpdates()
+            js("railNative.foreground()") // re-ping if the last one is stale
+        } else {
+            location.stopUpdatingLocation()
+            location.stopUpdatingHeading()
+        }
+    }
+
+    private var authorized: Bool {
+        let s = location.authorizationStatus
+        return s == .authorizedWhenInUse || s == .authorizedAlways
+    }
+
+    private func startUpdates() {
+        guard active, authorized else { return }
+        location.startUpdatingLocation()
+        if CLLocationManager.headingAvailable() { location.startUpdatingHeading() }
+    }
+
+    private func js(_ call: String) {
+        guard pageReady else { return }
+        web.evaluateJavaScript("window.railNative && window.\(call)", completionHandler: nil)
+    }
+
+    private func sendFix() {
+        guard let l = lastFix else { return }
+        let c = l.coordinate, acc = max(0, l.horizontalAccuracy), t = l.timestamp.timeIntervalSince1970 * 1000
+        js("railNative.position(\(c.latitude), \(c.longitude), \(acc), \(t))")
+    }
+
+    private func sendHeading() {
+        guard let h = lastHeading else { return }
+        js("railNative.heading(\(h))")
+    }
+
+    // MARK: Core Location (callbacks arrive on the main thread: the manager was created there)
+
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        MainActor.assumeIsolated {
+            switch location.authorizationStatus {
+            case .authorizedWhenInUse, .authorizedAlways: startUpdates()
+            case .denied, .restricted: js("railNative.denied()")
+            default: break
+            }
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let l = locations.last else { return }
+        MainActor.assumeIsolated { lastFix = l; sendFix() }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
+        // true north when iOS has a location fix; otherwise magnetic, corrected for Toronto (~10° W)
+        let h = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading - 10.1
+        MainActor.assumeIsolated { lastHeading = h; sendHeading() }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
+
+    // MARK: Web view
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        pageReady = true
+        if location.authorizationStatus == .denied || location.authorizationStatus == .restricted { js("railNative.denied()") }
+        sendFix()
+        sendHeading()
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        if (error as NSError).code == NSURLErrorCancelled { return }
+        pageReady = false
+        loadFailed = true
+        webView.loadHTMLString("""
+            <meta name="viewport" content="width=device-width,initial-scale=1">
+            <body style="margin:0;height:100vh;display:grid;place-items:center;background:#06110d;color:#86a397;
+              font:16px -apple-system,sans-serif;text-align:center">
+              <div>No connection.<br><br><a style="color:#38e39a" href="\(appURL.absoluteString)">Try again</a></div></body>
+            """, baseURL: nil)
+    }
+
+    // links that open a new window (the "Maps ↗" link) go to the real app
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = navigationAction.request.url { UIApplication.shared.open(url) }
+        return nil
+    }
+}
