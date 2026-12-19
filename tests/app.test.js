@@ -116,13 +116,14 @@ test("an open vehicle card never covers PING or the dot it's about", async () =>
   }
 });
 
-// Puts an extra streetcar into the 510's live feed: on Spadina just south of Queen, heading south.
-const add510 = (id, dirTag) => (url, j) => {
-  if (!/command=vehicleLocations&a=ttc&r=510&/.test(url)) return;
-  j.vehicle = [].concat(j.vehicle || [], { id, routeTag: "510", dirTag, lat: "43.6474", lon: "-79.3959", heading: "160",
-    speedKmHr: "0", secsSinceReport: "3", predictable: "true" });
+// Puts extra streetcars into a route's live feed (default: one on Spadina just south of Queen, heading south).
+const addCars = (route, ...cars) => (url, j) => {
+  if (!url.includes(`command=vehicleLocations&a=ttc&r=${route}&`)) return;
+  j.vehicle = [].concat(j.vehicle || [], ...cars.map(c => ({ routeTag: route, lat: "43.6474", lon: "-79.3959", heading: "160",
+    speedKmHr: "0", secsSinceReport: "3", predictable: "true", ...c })));
   return j;
 };
+const add510 = (id, dirTag) => addCars("510", { id, dirTag });
 const blip = (page, id) => page.evaluate(id => {
   const i = last.top.findIndex(v => v.id === id), g = document.querySelector(`.blip[data-i="${i}"]`);
   return i < 0 ? null : { i, turn: last.top[i].turn, away: g.classList.contains("away"), ring: !!g.querySelector(".vis .st"),
@@ -166,6 +167,37 @@ test("a short turn that ends before your stop is drawn hollow, with no walking d
   assert.match(s, /Turns back at King before reaching you/);
   assert.match(s, /Doesn't go on to Union Station/);
   assert.doesNotMatch(s, /Walk to|You're at the/);
+  assert.deepEqual(t.errors, []);
+  await t.ctx.close();
+});
+
+test("a streetcar TTC has on no trip is still shown, marked ?", async () => {
+  // e.g. a 506 out on Carlton at 21 km/h with no trip in the feed: it used to be hidden, so the radar showed the next one
+  const t = await open("king-spadina", { edit: addCars("510", { id: "4692", speedKmHr: "12", predictable: "false" }) });
+  const b = await blip(t.page, "4692");
+  assert.ok(b, "car with no trip is among the 5 nearest");
+  assert.match(b.label, /^510\?/);
+  assert.match(b.aria, /no trip in TTC's feed/);
+  if (!(await t.page.$eval("#sheet", el => el.hidden))) await tapEl(t.page, "#sheet [data-close]");
+  await tapEl(t.page, `.blip[data-i="${b.i}"]`);
+  await t.page.waitForTimeout(200);
+  const s = await sheetText(t.page);
+  assert.match(s, /✓ Streetcar No trip car 4692/);
+  assert.match(s, /no destination or arrival time/);
+  assert.deepEqual(t.errors, []);
+  await t.ctx.close();
+});
+
+test("left out: cars parked in a carhouse yard, and GPS reports over 3 minutes old", async () => {
+  const t = await open("king-spadina", { edit: addCars("501",
+    { id: "4693", lat: "43.6396", lon: "-79.4477", heading: "-4" },                 // standing in Roncesvalles carhouse, no trip
+    { id: "4694", lat: "43.6411", lon: "-79.4470", speedKmHr: "15", heading: "90" },  // on Queen beside it, moving, no trip
+    { id: "4695", lat: "43.6456", lon: "-79.3952", dirTag: "501_0_501Acon", secsSinceReport: "400" }) }); // 7 min old, "at" King & Spadina
+  const ids = await t.page.evaluate(async () => (await streetcars(last.pos)).cars.map(c => c.id));
+  assert.ok(!ids.includes("4693"), "parked in the yard");
+  assert.ok(ids.includes("4694"), "moving on the street next to the yard");
+  assert.ok(!ids.includes("4695"), "stale GPS");
+  assert.ok(!(await t.page.evaluate(() => last.top.some(v => v.id === "4695"))));
   assert.deepEqual(t.errors, []);
   await t.ctx.close();
 });
@@ -238,9 +270,14 @@ test("launch coordinates are removed from the address after use", async () => {
 });
 
 test("tapping a dot opens its card: car number and where to walk", async () => {
-  const t = await open("king-spadina");
-  const i = await t.page.evaluate(() => last.top.findIndex(v => v.kind === "sc" && v.approaching && v.stop));
-  assert.ok(i >= 0, "fixture has an approaching streetcar");
+  let t, i = -1;
+  for (const name of Object.keys(scenarios)) { // whichever recording has a streetcar coming toward you
+    t = await open(name);
+    i = await t.page.evaluate(() => last.top.findIndex(v => v.kind === "sc" && v.approaching && v.stop));
+    if (i >= 0) break;
+    await done(t);
+  }
+  assert.ok(i >= 0, "a fixture has an approaching streetcar");
   await tapEl(t.page, `.blip[data-i="${i}"]`);
   await t.page.waitForTimeout(200);
   const s = await sheetText(t.page), id = await t.page.evaluate(i => last.top[i].id, i);

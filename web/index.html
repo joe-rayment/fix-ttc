@@ -80,6 +80,9 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 .lg b{font-weight:400;margin-right:14px}
 .lg .st{border:2px dashed var(--warn);width:10px;height:10px}
 .bliplbl .stl{fill:var(--warn)}
+.bliplbl .ntl{fill:var(--muted)}
+.chip.muted{background:#9fb3ab22;color:var(--muted)}
+.sh-note{color:var(--muted);font-size:14px;margin:-2px 0 6px}
 .bliplbl{font:800 14px -apple-system,system-ui,sans-serif;fill:#fff;paint-order:stroke;stroke:#06110d;stroke-width:4px;stroke-linejoin:round}
 .ctx{fill-opacity:.35;pointer-events:none}
 .buslbl{fill:#a9b8b2;font-size:12px;font-weight:700}
@@ -143,6 +146,8 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
   <p>Only real streetcars (TTC fleet #4400–4699) and subway/LRT trains are shown. Replacement buses running under streetcar
     route numbers never count toward the 5 nearest; within 150 m they appear as grey ✕ squares so you can check the
     vehicle in front of you. Arrows show direction of travel. Solid, glowing dots are coming toward you; hollow rings are moving away.</p>
+  <p>A grey ? after the route number: TTC's feed has that streetcar on no trip. It's really there, but it may be out of
+    service. Cars parked in a carhouse aren't shown.</p>
   <p>A dashed amber ring and ↩&#xFE0E; mark a short turn: TTC has put that car on a trip that ends partway along the route.
     If it turns back before your stop it's drawn hollow. Short turns ordered on the spot show up as soon as dispatch
     reassigns the car, often only a few stops ahead, so ping again before you commit.</p>
@@ -164,7 +169,15 @@ const NTAS = "https://ntas.ttc.ca/api/ntas/get-next-train-time/";
 const isStreetcar = id => { const n = Number(id); return n >= 4400 && n <= 4699; };
 const SHOW = 5;              // blips/rows to report
 const NEAR_LINE = 3000;      // rail lines this close are always checked; farther ones only if they could beat the 5th-nearest
-const STALE_S = 600;         // drop streetcars whose GPS report is older than this
+const STALE_S = 180;         // drop streetcars whose GPS report is older than this (at 15 km/h that's already ~750 m)
+// Carhouse yards (OpenStreetMap outlines): a car standing here with no trip is parked, not in service.
+const YARDS = [
+  [43.6387, 43.6404, -79.4488, -79.4466], // Roncesvalles
+  [43.6630, 43.6649, -79.3241, -79.3218], // Russell
+  [43.6571, 43.6601, -79.3274, -79.3220], // Leslie Barns (David Miller Carhouse)
+  [43.6729, 43.6767, -79.4209, -79.4149], // Hillcrest
+];
+const inYard = p => YARDS.some(([s, n, w, e]) => p.lat > s - 2e-4 && p.lat < n + 2e-4 && p.lon > w - 3e-4 && p.lon < e + 3e-4);
 const VERIFY_M = 150;        // replacement buses this close are shown (grey) so you can check the vehicle in front of you
 const HERE_M = 60;           // a vehicle this close opens its card automatically after a ping
 const MIN_SCAN_MS = 400;     // let the radar line turn a little before results start appearing
@@ -359,8 +372,11 @@ async function streetcars(pos) {
     const o = { id: v.id, route: v.routeTag, dirTag: v.dirTag, ...p, d, heading: hdg >= 0 ? hdg : null,
       age: +v.secsSinceReport, speed: +v.speedKmHr };
     if (!isStreetcar(v.id)) { if (!buses.some(b => b.id === v.id)) buses.push({ kind: "bus", ...o }); continue; }
-    if (!v.dirTag || cars.has(v.id)) continue; // no dirTag = not in service
-    cars.set(v.id, { kind: "sc", ...o });
+    // No dirTag = TTC hasn't put the car on a trip. Often it's out on the street anyway (operator not signed in,
+    // diversions, heading in or out of service), so it's shown, marked; only cars standing in a carhouse yard are left out.
+    if (!v.dirTag && (cars.has(v.id) || (o.speed < 5 && inYard(o)))) continue;
+    if (cars.has(v.id) && cars.get(v.id).dirTag) continue;
+    cars.set(v.id, { kind: "sc", ...o, noTrip: !v.dirTag });
   }
   return { cars: [...cars.values()], buses };
 }
@@ -574,12 +590,12 @@ function render(animate) {
       const dot = away
         ? `${st}<circle r="7.5" fill="#06110d" stroke="${c}" stroke-width="3.2"/>`
         : `${v.approaching ? `<circle class="halo" r="15" fill="${c}"/>` : ""}${st}<circle r="9.5" fill="${c}" stroke="#06110d" stroke-width="2.4"/>`;
-      const how = (turn ? `short turn at ${turn.at}, ` : "") +
+      const how = (turn ? `short turn at ${turn.at}, ` : v.noTrip ? "no trip in TTC's feed, " : "") +
         (turn && turn.beforeYou ? "turns back before reaching you" : away ? "moving away" : v.approaching ? "coming toward you" : "direction unknown");
       blips += `<g class="blip ${away ? "away" : ""}" ${it.attr} role="button" aria-label="${esc(labelOf(v))}, ${esc(how)}: details" ${at}>
         <circle r="28" fill="transparent"/>${ring}
         <g class="vis">${arrow}${dot}</g>
-        <text class="bliplbl"><tspan></tspan>${turn ? `<tspan class="stl">↩\uFE0E</tspan>` : ""}<tspan></tspan></text></g>`;
+        <text class="bliplbl"><tspan></tspan>${turn ? `<tspan class="stl">↩\uFE0E</tspan>` : v.noTrip ? `<tspan class="ntl">?</tspan>` : ""}<tspan></tspan></text></g>`;
     }
   }
   const ghosts = reveal ? `<g id="ghosts">${reveal.ghosts.map(gh => gh.html).join("")}</g>` : "";
@@ -737,13 +753,14 @@ function renderSheet() {
   const meta = [`${sc ? "" : "~"}${fmtDist(v.d)} ${compass(brg)} of you`];
   if (sc) meta.push(gpsText(v));
   else meta.push("position estimated from TTC next-train times");
-  const verify = sc ? `<div class="sh-id"><span class="chip ok">✓ Streetcar</span>${turn ? ` <span class="chip warn">↩\uFE0E Short turn</span>` : ""}
+  const verify = sc ? `<div class="sh-id"><span class="chip ok">✓ Streetcar</span>${turn ? ` <span class="chip warn">↩\uFE0E Short turn</span>` : ""}${v.noTrip ? ` <span class="chip muted">No trip</span>` : ""}
     car <b>${esc(v.id)}</b>${v.here ? " · the number on the one in front of you should match" : ""}</div>` : "";
+  const tripNote = v.noTrip ? `<div class="sh-note">TTC's feed has this car on no trip, so no destination or arrival time. It may be out of service, or just not signed in.</div>` : "";
   const turnNote = turn ? `<div class="sh-turn">${turn.beforeYou ? "" : `↩\uFE0E Turns back at ${esc(turn.at)}. `}Doesn't go on to ${esc(turn.usual || "the end of the line")}.</div>` : "";
   sh.innerHTML = `<div class="sh-head">${badge}
       <div class="sh-title">${esc(v.routeName || "")}${dir ? ` · ${esc(dir)}` : ""}${v.dest ? `<span class="to">→ ${esc(v.dest)}</span>` : ""}</div>
       <button class="x" type="button" data-close aria-label="Close">×</button></div>
-    ${verify}<div class="sh-big ${cls}">${big}</div>${turnNote}
+    ${verify}<div class="sh-big ${cls}">${big}</div>${turnNote}${tripNote}
     <div class="sh-meta">${meta.join(" · ")}</div>${directionsHTML(v, stopName)}`;
   sh.hidden = false;
   updateDirections();
