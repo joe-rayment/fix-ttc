@@ -62,7 +62,7 @@ final class Shell: NSObject, CLLocationManagerDelegate, WKNavigationDelegate, WK
 
         location.delegate = self
         location.desiredAccuracy = kCLLocationAccuracyBest
-        location.distanceFilter = 5
+        location.distanceFilter = kCLDistanceFilterNone // keep fixes coming while you stand still: the first one after opening is often rough
         location.headingFilter = 1
         location.requestWhenInUseAuthorization()
     }

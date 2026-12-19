@@ -221,6 +221,120 @@ test("short turns are judged against where the route's cars are actually going",
 });
 
 // For each marker: how far (degrees) the radar line was from it at the moment it started to appear (or fade).
+// ---- distance and location: "a 506 passed 1–3 m from me and the radar had it about 1 km away, in the right direction" ----
+// What the radar's rings say about each marker: its distance from PING's rim, in metres at the ring scale.
+const radarRead = page => page.evaluate(() => {
+  const rings = [...document.querySelectorAll("#radar circle.ring")].map(c => +c.getAttribute("r")).sort((a, b) => a - b);
+  const lbl = document.querySelector(".ringlbl"); // the first ring's label, when there's room for one
+  return { ring1: rings[0], m1: Math.round((rings[0] - R0) / view.s), lbl1: lbl && lbl.textContent, items: view.items.map(it => {
+    const r = Math.hypot(it.x, it.y), txt = it.el.querySelector(".bliplbl").textContent;
+    return { id: it.v.id, d: it.v.d, r, edge: it.edge, reads: (r - R0) / view.s, label: txt };
+  }), btn: document.querySelector("#ping").getBoundingClientRect().width / 2 };
+});
+
+for (const device of ["iPhone 13", "iPhone SE"]) {
+  test(`${device}: a streetcar passing right beside you is drawn at PING's edge, well inside the first ring`, async () => {
+    const me = scenarios["king-spadina"];
+    const t = await open("king-spadina", { device, edit: addCars("504",
+      { id: "4696", dirTag: "504_0_504Acon", lat: String(me.lat + 3 / 110540), lon: String(me.lon), heading: "74" }) });
+    for (const card of ["open", "closed"]) {
+      if (card === "closed") { await tapEl(t.page, "#sheet [data-close]"); await t.page.waitForTimeout(300); }
+      else assert.match(await sheetText(t.page), /car 4696.*<10 m N of you/, "its card opens by itself and gives the distance");
+      const R = await radarRead(t.page), car = R.items.find(i => i.id === "4696");
+      assert.ok(car && car.d < 5, `car is ${car && car.d} m away`);
+      assert.ok(car.r > R.btn && car.r < R.btn + 30, `card ${card}: marker ${car.r.toFixed(0)} px out, button edge at ${R.btn} px`);
+      assert.ok(car.reads < 15, `card ${card}: by the rings it reads ${car.reads.toFixed(0)} m`);
+      assert.ok(R.m1 >= 50 && car.r < R.ring1 - 25, `card ${card}: marker at ${car.r.toFixed(0)} px, first ring (${R.m1} m) at ${R.ring1.toFixed(0)} px`);
+      if (R.lbl1) assert.equal(parseFloat(R.lbl1) * (/km/.test(R.lbl1) ? 1000 : 1), R.m1, "the first ring's label is its real distance");
+      assert.match(car.label, /^504<10 m$/);
+      // and everything else reads true too: where a marker sits against the rings is how far away the vehicle is
+      for (const it of R.items.filter(i => !i.edge))
+        assert.ok(Math.abs(it.reads - it.d) < Math.max(8, it.d * 0.05), `card ${card}: ${it.id} is ${it.d.toFixed(0)} m away but reads ${it.reads.toFixed(0)} m`);
+    }
+    assert.deepEqual(t.errors, []);
+    await t.ctx.close();
+  });
+}
+
+test("every marker is labelled with its distance", async () => {
+  const t = await open("queen-yonge");
+  const r = await t.page.evaluate(() => view.items.map(it => [it.el.querySelector(".bliplbl .dl").textContent, (it.v.kind === "train" ? "~" : "") + fmtDist(it.v.d)]));
+  assert.ok(r.length >= 5);
+  for (const [shown, want] of r) assert.equal(shown, want);
+  await done(t);
+});
+
+// A phone's first answer to "where am I" is often a rough Wi-Fi/cell guess that sharpens over a second or two.
+const HERE = scenarios["king-spadina"], OFF = 0.008; // 0.008° of latitude ≈ 890 m
+async function openLive(fixes) {
+  const t = await phone(browser, { fixes });
+  t.missing = await replay(t.page, "king-spadina");
+  await t.page.goto(site.url);
+  await t.page.waitForSelector("#ping");
+  t.t0 = Date.now();
+  await tapEl(t.page, "#ping");
+  await ready(t.page);
+  t.took = Date.now() - t.t0;
+  return t;
+}
+const where = page => page.evaluate(() => ({ pos: last.pos, status: document.querySelector("#status").textContent,
+  circle: [...document.querySelectorAll(".acclbl")].map(n => n.textContent).join(), asked: __t.geo,
+  where: document.querySelector("#where").textContent.replace(/\s+/g, " ").trim() }));
+
+test("ping waits for the phone's location to sharpen instead of using its first rough guess", async () => {
+  const t = await openLive([[50, HERE.lat + OFF, HERE.lon, 900], [800, HERE.lat + 0.001, HERE.lon, 65],
+    [1600, HERE.lat + 0.0003, HERE.lon, 35], [2400, HERE.lat, HERE.lon, 8]]);
+  const r = await where(t.page);
+  assert.deepEqual(r.pos, { lat: HERE.lat, lon: HERE.lon, acc: 8, live: true });
+  assert.ok(t.took >= 2300, `ping landed after ${t.took} ms`);
+  assert.equal(r.asked, 1, "one location request");
+  assert.doesNotMatch(r.status, /only good to/);
+  assert.equal(r.circle, "");
+  assert.match(r.where, /^Radar centred on 43\.64\d+, -79\.39\d+ ±8 m, from your browser's location\. Check it in Maps/);
+  // the watch is still running: a second ping is immediate and doesn't ask again
+  await t.page.waitForTimeout(600);
+  const t1 = Date.now();
+  await tapEl(t.page, "#ping");
+  await t.page.waitForFunction(() => !busy);
+  assert.ok(Date.now() - t1 < 2000, `second ping took ${Date.now() - t1} ms`);
+  assert.equal((await where(t.page)).asked, 1);
+  await done(t);
+});
+
+test("a rough location is used only after a wait, says so, and is replaced when a sharp one comes in", async () => {
+  const t = await openLive([[50, HERE.lat + OFF, HERE.lon, 900], [5500, HERE.lat, HERE.lon, 8]]);
+  let r = await where(t.page);
+  assert.equal(r.pos.acc, 900);
+  assert.ok(t.took >= 1500, `gave the phone ${t.took} ms to do better`);
+  assert.match(r.status, /your location is only good to ±900 m: is Precise Location off\? See ⓘ/);
+  assert.ok(await t.page.$("#radar circle.acc"), "accuracy circle drawn");
+  assert.match(r.where, /±900 m, from your browser's location\..*Precise Location is on\./);
+  const far = await t.page.evaluate(() => last.top[0].d);
+  // the sharp fix arrives: the radar redoes itself around it without another tap
+  await t.page.waitForFunction(() => last.pos.acc === 8 && !busy, null, { timeout: 10000 });
+  await t.page.waitForTimeout(300);
+  r = await where(t.page);
+  assert.equal(r.pos.lat, HERE.lat);
+  assert.doesNotMatch(r.status, /only good to/);
+  assert.equal(r.circle, "");
+  assert.notEqual(await t.page.evaluate(() => last.top[0].d), far);
+  assert.deepEqual(t.errors, []); // (no fixtures were recorded for the wrong spot 890 m north, so not done(t))
+  await t.ctx.close();
+});
+
+test("a so-so location (±60 m) is shown as a circle on the radar", async () => {
+  const t = await openLive([[50, HERE.lat, HERE.lon, 60]]);
+  const r = await where(t.page);
+  assert.equal(r.pos.acc, 60);
+  assert.ok(t.took < 3500, `one fix and nothing more shouldn't hold the ping for the full wait: ${t.took} ms`);
+  assert.match(r.status, /only good to ±60 m$/);
+  assert.equal(r.circle, "you: ±60 m");
+  const c = await t.page.evaluate(() => { const rings = [...document.querySelectorAll("#radar circle.ring")].map(c => +c.getAttribute("r")).sort((a, b) => a - b);
+    return { acc: +document.querySelector("#radar circle.acc").getAttribute("r"), R0, ring1: rings[0] }; });
+  assert.ok(c.acc > c.R0 && c.acc < c.ring1 * 3, JSON.stringify(c));
+  await done(t);
+});
+
 const sweepMiss = (page, sel) => page.evaluate(sel => {
   const line = document.querySelector("#sweep").getAnimations()[0], P = line.effect.getTiming().duration;
   const b = document.querySelector("#ping").getBoundingClientRect(), cx = b.x + b.width / 2, cy = b.y + b.height / 2;
@@ -334,6 +448,7 @@ test("iPhone app: location and compass come from the app, no prompts", async () 
   assert.ok(r.headup && Math.abs(r.h - 200) < 1, JSON.stringify(r));
   assert.notEqual(r.hint, "Tap anywhere to turn on the compass");
   assert.match(r.build, /iPhone app/);
+  assert.match(await p.textContent("#where"), /±8 m, from the app's GPS/);
   await done(t);
 });
 

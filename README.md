@@ -14,6 +14,11 @@ Static page, no server, no API keys. Both feeds allow browser access (CORS).
 
 UmoIQ's `routeConfig&verbose` lists every trip pattern on a route, including the ones TTC hides from its own maps ("501 Queen Short Turn towards Roncesvalles", "510 Spadina towards Queens Quay"). A car is a short turn when its pattern ends partway along the route's *usual* pattern: the longest one whose end at least 30% of that route's cars (in that direction) are heading to right now, so a route currently running to Humber doesn't mark every car as short of Long Branch. Ad-hoc short turns show up as soon as dispatch puts the car on the short pattern, often only a few stops ahead; nothing in the feed reveals them sooner.
 
+## Distance and your location
+- **Scale.** The PING button is you, so distance is measured outward from the button's edge: a streetcar 3 m away sits on the edge, and the "100 m" ring is 100 m beyond it. Every label says the distance too. (Measured from the middle of the screen, anything nearby had to be pushed out from under the button to its edge, where the rings read hundreds of metres.)
+- **Location.** A phone's first answer to "where am I" is often a Wi-Fi/cell guess that can be hundreds of metres out and sharpens over a second or two. A ping watches the location and waits (up to 4 s) for ±20 m before using it. If it has to go with something rougher it says so, draws a dashed amber circle of that size, and redoes the radar by itself when a sharp fix arrives.
+- **Check it.** ⓘ shows the exact coordinates the radar is centred on, their accuracy and source, with a link to open that spot in Maps. An accuracy of several km means Precise Location is off for Safari Websites (or for the app).
+
 ## One codebase, two places
 | | What | Updates |
 |---|---|---|
@@ -39,11 +44,11 @@ Locally: `npm test` (needs `npm ci && npx playwright install chromium` once), `n
 
 ### No location prompts: launch from a Shortcut
 iOS can re-ask for location in home-screen web apps. To avoid that, let the Shortcuts app get your location (permission granted once) and pass it in:
-1. Shortcuts → **+** → add **Get Current Location**.
+1. Shortcuts → **+** → add **Get Current Location** (expand it and set **Precision** to **Best**).
 2. Add **Open URLs** with `https://joe-rayment.github.io/fix-ttc/?lat=`[Current Location → Latitude]`&lon=`[Current Location → Longitude].
 3. Add the shortcut to the Home Screen or the Action Button. On first run choose **Always Allow**.
 
-The page uses that position for 2 minutes, then switches to live location if Safari already allows it, otherwise it keeps the launch position and says how old it is.
+The page uses that position for 45 seconds, then switches to live location if Safari already allows it, otherwise it keeps the launch position and says how old it is.
 
 Test any location: `?lat=43.6455&lon=-79.3953&fixed`.
 

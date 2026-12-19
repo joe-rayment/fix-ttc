@@ -52,15 +52,23 @@ async function record(page, store) {
 }
 
 // A phone with optional iOS-style compass permission and/or the iPhone app bridge.
-async function phone(browser, { ios = false, native = false, device = "iPhone 13", reducedMotion = "no-preference" } = {}) {
+// fixes: what the phone's location watch reports, as [msAfterAsked, lat, lon, accuracyM, ageMs?] (omit = any ask counts as a prompt)
+async function phone(browser, { ios = false, native = false, device = "iPhone 13", reducedMotion = "no-preference", fixes = null } = {}) {
   const ctx = await browser.newContext({ ...devices[device], reducedMotion });
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
-  await page.addInitScript(({ ios, native }) => {
+  await page.addInitScript(({ ios, native, fixes }) => {
     window.__t = { geo: 0, perm: 0 };
     const g = navigator.geolocation;
     if (g) g.getCurrentPosition = () => { window.__t.geo++; }; // a call here = a browser location prompt
+    if (g) g.watchPosition = ok => {
+      window.__t.geo++;
+      for (const [ms, latitude, longitude, accuracy, age = 0] of fixes || [])
+        setTimeout(() => ok({ coords: { latitude, longitude, accuracy }, timestamp: Date.now() - age }), ms);
+      return window.__t.geo;
+    };
+    if (g) g.clearWatch = () => {};
     if (ios) DeviceOrientationEvent.requestPermission = () => { window.__t.perm++; return Promise.resolve("granted"); };
     else delete DeviceOrientationEvent.requestPermission;
     if (native) window.RAIL_NATIVE = true;
@@ -69,7 +77,7 @@ async function phone(browser, { ios = false, native = false, device = "iPhone 13
       Object.defineProperty(e, "webkitCompassHeading", { value: h });
       dispatchEvent(e);
     };
-  }, { ios, native });
+  }, { ios, native, fixes });
   return { ctx, page, errors };
 }
 

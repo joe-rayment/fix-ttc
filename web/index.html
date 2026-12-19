@@ -68,7 +68,8 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 .axis{stroke:var(--sonar-dim);stroke-width:.75;opacity:.55}
 .ringlbl{fill:var(--sonar);opacity:.7;font:600 11px -apple-system,system-ui,sans-serif;paint-order:stroke;stroke:#0a1d16;stroke-width:3px}
 .north{fill:var(--sonar);font:800 13px -apple-system,system-ui,sans-serif}
-.acc{fill:#38e39a14;stroke:#38e39a44;stroke-width:1}
+.acc{fill:#ffb3470d;stroke:var(--warn);stroke-opacity:.6;stroke-width:1.2;stroke-dasharray:2 5;stroke-linecap:round}
+.acclbl{fill:var(--warn);opacity:.85;font:600 11px -apple-system,system-ui,sans-serif;paint-order:stroke;stroke:#0a1d16;stroke-width:3px}
 #ghosts{pointer-events:none}
 .blip{cursor:pointer}
 .away .vis{opacity:.85}
@@ -79,6 +80,7 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 .lg .off{border:2px solid var(--ink);width:10px;height:10px;opacity:.85}
 .lg b{font-weight:400;margin-right:14px}
 .lg .st{border:2px dashed var(--warn);width:10px;height:10px}
+.bliplbl .dl{font-size:11px;font-weight:600;opacity:.8}
 .bliplbl .stl{fill:var(--warn)}
 .bliplbl .ntl{fill:var(--muted)}
 .chip.muted{background:#9fb3ab22;color:var(--muted)}
@@ -124,6 +126,8 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 #info p{margin:0 0 8px;font-size:14px;color:var(--muted);line-height:1.5}
 #info p:first-of-type{margin-top:10px}
 #info .build{font-size:12px;opacity:.7;margin:4px 0 0}
+#where b{color:var(--ink);font-weight:600}
+#where a{color:var(--sonar);white-space:nowrap}
 </style>
 </head>
 <body>
@@ -151,11 +155,15 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
   <p>A dashed amber ring and ↩&#xFE0E; mark a short turn: TTC has put that car on a trip that ends partway along the route.
     If it turns back before your stop it's drawn hollow. Short turns ordered on the spot show up as soon as dispatch
     reassigns the car, often only a few stops ahead, so ping again before you commit.</p>
+  <p>Distance is measured from the edge of the PING button: a vehicle touching the button is right beside you, and
+    each ring is that far from you. Every label also says how far. If your phone's location is rough, a dashed amber
+    circle shows how far off you (and so everything else) could be.</p>
   <p>Verify: ping when a vehicle is at your stop. Its card opens automatically with its fleet number, which is painted on
     the vehicle. Streetcar positions are ~10 s old GPS, nudged forward by speed; expect ~10–20 m when stopped and
     ~20–50 m when moving.</p>
   <p>Train positions are estimated from TTC's next-train times (marked ~).
     Data © Toronto Transit Commission.</p>
+  <p id="where"></p>
   <p class="build" id="build"></p>
 </section>
 
@@ -199,7 +207,7 @@ function bearing(a, b) {
 }
 const angDiff = (a, b) => { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; };
 const compass = d => ["N","NE","E","SE","S","SW","W","NW"][Math.round(d / 45) % 8];
-const fmtDist = m => m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km`;
+const fmtDist = m => m < 10 ? "<10 m" : m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km`;
 const lerp = (a, b, f) => a + (b - a) * f;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // "Spadina Ave At King St West North Side - King Station" → "Spadina & King"
@@ -231,32 +239,76 @@ function store(key, ttl, fn) {
   return fn().then(v => { try { localStorage.setItem(k, JSON.stringify({ t: Date.now(), v })); } catch {} return v; });
 }
 
-// Inside the iPhone app (ios/), the app supplies location and compass itself, so there are no web prompts.
+// ---- where you are ----------------------------------------------------------
+// A one-shot location request hands back the first fix the phone has. On a cold start (every visit, in a private
+// tab) that is often a coarse Wi-Fi/cell guess, 100 m to 1 km off, which only sharpens a few seconds later. So
+// location is watched instead: a ping waits a few seconds for a sharp fix while the watch is new, otherwise takes
+// the latest, shows how uncertain it is, and pings again by itself if a much better fix arrives just afterwards.
+// Inside the iPhone app (ios/) the app feeds the same fixes in, so there are no web prompts.
 const NATIVE = !!window.RAIL_NATIVE;
-let nativeFix = null, nativeDenied = false;
-const nativeWaiters = [];
-const wakeNative = () => nativeWaiters.splice(0).forEach(f => f());
-window.railNative = {
-  position(lat, lon, acc, t) { nativeFix = { lat, lon, acc, t: t || Date.now() }; nativeDenied = false; wakeNative(); },
-  heading(h) { setHeading(h); },
-  denied() { nativeDenied = true; wakeNative(); },
-  foreground() { if (Date.now() - lastPing > 20000) ping(); },
-};
-async function nativePosition() {
-  const fresh = () => nativeFix && Date.now() - nativeFix.t < 15000, t0 = Date.now();
-  while (!fresh() && !nativeDenied && Date.now() - t0 < 8000) await new Promise(r => { nativeWaiters.push(r); setTimeout(r, 400); });
-  if (!nativeFix) throw new Error(nativeDenied
-    ? "Location is off for Rail Sonar. Settings → Apps → Rail Sonar → Location → While Using the App."
-    : "Couldn't get your location. Tap to try again.");
-  const p = { lat: nativeFix.lat, lon: nativeFix.lon, acc: nativeFix.acc };
-  if (!fresh()) p.staleMin = Math.max(1, Math.round((Date.now() - nativeFix.t) / 60000));
-  return p;
+const GOOD_ACC = 20;     // m: sharp enough to use at once
+const SETTLE_MS = 4000;  // how long a new watch is given to sharpen before a ping uses what it has…
+const QUIET_MS = 1500;   // …or less, once fixes stop coming (a laptop gives one Wi-Fi fix and that's it)
+const ROUGH_ACC = 500;   // m: this rough on a phone usually means Precise Location is switched off
+const fmtAcc = a => a >= 1000 ? `${(a / 1000).toFixed(a < 10000 ? 1 : 0)} km` : `${Math.round(a)} m`;
+let fix = null;          // latest { lat, lon, acc, t, seen, aged (was already old when delivered), old (from before the watch restarted) }
+let fixDenied = false, watchId = null, watchSince = Date.now(), watchIdle = 0, pinged = null;
+const fixWaiters = [];
+const wakeFix = () => fixWaiters.splice(0).forEach(f => f());
+function onFix(lat, lon, acc, t) {
+  if (!isFinite(lat) || !isFinite(lon)) return;
+  const now = Date.now(); t = t > 0 && Math.abs(now - t) < 3600e3 ? Math.min(now, t) : now;
+  fix = { lat, lon, acc: acc > 0 ? acc : 0, t, seen: now, aged: now - t > 10000, old: false }; fixDenied = false;
+  wakeFix(); refine(); showWhere();
 }
+function watchStart() {
+  clearTimeout(watchIdle);
+  if (!NATIVE) watchIdle = setTimeout(watchStop, 120000); // not while the radar just sits open
+  if (NATIVE || watchId != null || !navigator.geolocation) return;
+  watchSince = Date.now(); if (fix) fix.old = true;
+  watchId = navigator.geolocation.watchPosition(
+    p => onFix(p.coords.latitude, p.coords.longitude, p.coords.accuracy, p.timestamp),
+    e => { if (e.code === 1) { fixDenied = true; wakeFix(); } },
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+}
+function watchStop() {
+  clearTimeout(watchIdle);
+  if (watchId != null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
+  if (fix && !NATIVE) fix.old = true;
+}
+async function locate() {
+  if (!NATIVE && !navigator.geolocation) throw new Error("Location isn't available in this browser.");
+  watchStart();
+  for (const t0 = Date.now(); ;) {
+    const now = Date.now(), cur = fix && !fix.old, up = now - watchSince;
+    if (cur && ((fix.acc <= GOOD_ACC && !fix.aged) || up >= SETTLE_MS || (up >= QUIET_MS + 500 && now - fix.seen >= QUIET_MS)))
+      return { lat: fix.lat, lon: fix.lon, acc: fix.acc, live: true };
+    if (fixDenied) throw new Error(NATIVE
+      ? "Location is off for Rail Sonar. Settings → Apps → Rail Sonar → Location → While Using the App."
+      : "Location is off for this app. Settings → Privacy & Security → Location Services → Safari Websites → While Using.");
+    if (now - t0 >= (fix ? 8000 : 12000)) {
+      if (!fix) throw new Error("Couldn't get your location. Tap to try again.");
+      return { lat: fix.lat, lon: fix.lon, acc: fix.acc, live: true, staleMin: Math.max(1, Math.round((now - fix.t) / 60000)) };
+    }
+    if (busy) $("#status").textContent = cur ? `Sharpening your location… ±${fmtAcc(fix.acc)}` : "Finding you…";
+    await new Promise(r => { fixWaiters.push(r); setTimeout(r, 300); });
+  }
+}
+function refine() { // the radar was drawn from a rough fix and a much sharper one has just come in somewhere else: redo it
+  if (!pinged || busy || !fix || fix.old || Date.now() - pinged.t > 30000) return;
+  if (fix.acc <= GOOD_ACC * 1.5 && pinged.acc > fix.acc * 2 && meters(pinged, fix) > 25) ping();
+}
+window.railNative = {
+  position(lat, lon, acc, t) { onFix(lat, lon, acc, t); },
+  heading(h) { setHeading(h); },
+  denied() { fixDenied = true; wakeFix(); },
+  foreground() { watchSince = Date.now(); if (fix) fix.old = true; if (Date.now() - lastPing > 20000) ping(); },
+};
 
 // Launch position. An iOS Shortcut can get your location natively (permission granted once) and open
 // …/?lat=..&lon=.. so the page never has to ask Safari for location. The coordinates are used for the
-// first couple of minutes, then removed from the address so a reload or bookmark can't reuse an old spot.
-const LAUNCH_FRESH_MS = 120000;
+// first 45 seconds (you may be walking), then removed from the address so a reload or bookmark can't reuse an old spot.
+const LAUNCH_FRESH_MS = 45000;
 const launch = (() => {
   const q = new URLSearchParams(location.search);
   const num = k => parseFloat(String(q.get(k) || "").replace(",", ".")); // some locales write 43,65
@@ -270,23 +322,26 @@ async function liveAllowed() { // true only if asking for live location would no
   try { return (await navigator.permissions.query({ name: "geolocation" })).state === "granted"; } catch { return false; }
 }
 async function getPosition() {
-  if (NATIVE) return nativePosition();
-  if (!launch) return livePosition();
+  if (NATIVE || !launch) return locate();
   const age = Date.now() - launch.t;
   if (launch.fixed || age < LAUNCH_FRESH_MS) return { lat: launch.lat, lon: launch.lon, acc: 0 };
-  if (await liveAllowed()) { try { return await livePosition(); } catch {} }
+  if (await liveAllowed()) { try { return await locate(); } catch {} }
   return { lat: launch.lat, lon: launch.lon, acc: 0, staleMin: Math.max(1, Math.round(age / 60000)) };
 }
-function livePosition() {
-  return new Promise((res, rej) => {
-    if (!navigator.geolocation) return rej(new Error("Location isn't available in this browser."));
-    navigator.geolocation.getCurrentPosition(
-      p => res({ lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy }),
-      e => rej(new Error(e.code === 1
-        ? "Location is off for this app. Settings → Privacy & Security → Location Services → Safari Websites → While Using."
-        : "Couldn't get your location. Tap to try again.")),
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 15000 });
-  });
+const PRECISE = NATIVE ? "That's very rough: check Settings → Apps → Rail Sonar → Location → Precise Location is on."
+  : "That's very rough. On an iPhone, check Settings → Privacy & Security → Location Services → Safari Websites → Precise Location is on.";
+// The spot the radar is centred on, in the ⓘ panel, so it can be checked against where you really are.
+function showWhere() {
+  const el = $("#where"); if (!el) return;
+  const p = last && last.pos;
+  if (!p) { el.textContent = ""; return; }
+  const src = p.live ? (NATIVE ? "the app's GPS" : "your browser's location") : "the launch link";
+  let more = "";
+  if (p.live && fix && !fix.old && (meters(p, fix) > 15 || Math.abs(fix.acc - p.acc) > 10))
+    more = ` Your phone now says ±${fmtAcc(fix.acc)}, ${fmtAcc(meters(p, fix))} from there: ping to update.`;
+  if (p.acc >= ROUGH_ACC) more += ` ${PRECISE}`;
+  el.innerHTML = `Radar centred on <b>${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}</b>${p.acc ? ` ±${fmtAcc(p.acc)}` : ""}, from ${src}.
+    <a href="https://maps.apple.com/?ll=${p.lat.toFixed(6)},${p.lon.toFixed(6)}&q=Rail%20Sonar%20thinks%20you%27re%20here" target="_blank" rel="noopener">Check it in Maps ↗</a>${more}`;
 }
 
 // ---- streetcars: live GPS (UmoIQ / NextBus) ---------------------------------
@@ -352,25 +407,30 @@ function shortTurn(rc, route, dir, fleet, pos) {
 
 // UmoIQ GPS is ~10 s old by the time you see it. Moving vehicles are advanced 0.6 × speed × age along
 // their heading — measured against later reports this roughly halves the position error.
-function deadReckon(v) {
-  const p = { lat: +v.lat, lon: +v.lon }, sp = +v.speedKmHr / 3.6, h = +v.heading, age = +v.secsSinceReport;
+function deadReckon(v, age) {
+  const p = { lat: +v.lat, lon: +v.lon }, sp = +v.speedKmHr / 3.6, h = +v.heading;
   if (sp > 0.8 && h >= 0 && age > 0 && age <= 60) {
     const d = Math.min(0.6 * sp * age, 150);
     p.lat += d * Math.cos(h * rad) / 110540; p.lon += d * Math.sin(h * rad) / (111320 * Math.cos(p.lat * rad));
   }
   return p;
 }
-async function streetcars(pos) {
+async function streetcarFeed() { // every streetcar route's vehicles; fetched while your location is still settling
   const routes = await streetcarRoutes();
   const lists = await Promise.all(routes.map(r =>
     umo(`command=vehicleLocations&a=ttc&r=${r}&t=0`).then(j => arr(j.vehicle)).catch(() => null)));
   if (lists.every(l => l === null)) throw new Error("streetcar feed unreachable");
+  return { at: Date.now(), list: lists.flat().filter(Boolean) };
+}
+async function streetcars(pos, feed = streetcarFeed()) {
+  const { at, list } = await feed, late = Math.round((Date.now() - at) / 1000);
   const cars = new Map(), buses = [];
-  for (const v of lists.flat().filter(Boolean)) {
-    if (+v.secsSinceReport > STALE_S) continue;
-    const p = deadReckon(v), d = meters(pos, p), hdg = +v.heading;
+  for (const v of list) {
+    const age = +v.secsSinceReport + late;
+    if (age > STALE_S) continue;
+    const p = deadReckon(v, age), d = meters(pos, p), hdg = +v.heading;
     const o = { id: v.id, route: v.routeTag, dirTag: v.dirTag, ...p, d, heading: hdg >= 0 ? hdg : null,
-      age: +v.secsSinceReport, speed: +v.speedKmHr };
+      age, speed: +v.speedKmHr };
     if (!isStreetcar(v.id)) { if (!buses.some(b => b.id === v.id)) buses.push({ kind: "bus", ...o }); continue; }
     // No dirTag = TTC hasn't put the car on a trip. Often it's out on the street anyway (operator not signed in,
     // diversions, heading in or out of service), so it's shown, marked; only cars standing in a carhouse yard are left out.
@@ -510,9 +570,17 @@ function geom() {
     yb: botY - cy + (card.hidden ? 18 : 4) };
 }
 
+// The PING button is you, so distance on the radar is measured outward from the button's rim (R0), not from the
+// middle of the screen: a streetcar 3 m away sits on the rim, and the "100 m" ring is 100 m beyond it. (Measured
+// from the centre, anything nearby would land under the button and have to be pushed out to the rim, where the
+// rings read hundreds of metres, even a kilometre when zoomed out.)
+const R0 = BTN_CLEAR + 12;
+const offsetM = (pos, v) => [(v.lon - pos.lon) * 111320 * Math.cos(pos.lat * rad), (v.lat - pos.lat) * 110540]; // metres east, north
 function project(pos, v, s) {
-  const dx = (v.lon - pos.lon) * 111320 * Math.cos(pos.lat * rad), dy = (v.lat - pos.lat) * 110540;
-  return [dx * s, -dy * s];
+  const [dx, dy] = offsetM(pos, v), d = Math.hypot(dx, dy);
+  if (d < 0.5) return [0, R0]; // on top of you: no bearing to speak of
+  const r = R0 + d * s;
+  return [dx / d * r, -dy / d * r];
 }
 
 // The radar is built once per ping/tap by render(); place() then positions everything for the current
@@ -545,21 +613,28 @@ function render(animate) {
   // scale: fit all 5 nearest on screen, never zoom in past ~150 m to the nearest edge. North-up fits the
   // screen's rectangle; turning with the phone fits a circle, since any of them can swing to the side.
   // (Anything that still spills off, like a close replacement bus, is pinned to the edge with its distance.)
-  const minHalf = Math.min(G.hw, G.hTop, G.hBot), R = Math.min(G.w / 2 - 24, G.hTop, G.hBot);
-  let s = minHalf / 150;
+  // s = px per metre beyond the button's rim.
+  const span = Math.max(24, Math.min(G.hw, G.hTop, G.hBot) - R0), R = Math.max(R0 + 24, Math.min(G.w / 2 - 24, G.hTop, G.hBot));
+  let s = span / 150;
   for (const v of top) {
-    const [x, y] = project(pos, v, 1);
-    if (headingMode()) { const d = Math.hypot(x, y); if (d) s = Math.min(s, R / d); continue; }
-    if (x) s = Math.min(s, G.hw / Math.abs(x));
-    if (y < 0) s = Math.min(s, G.hTop / -y); else if (y > 0) s = Math.min(s, G.hBot / y);
+    const [mx, my] = offsetM(pos, v), d = Math.hypot(mx, my);
+    if (d < 0.5) continue;
+    if (headingMode()) { s = Math.min(s, (R - R0) / d); continue; }
+    const ux = Math.abs(mx) / d, uy = Math.abs(my) / d, yl = my > 0 ? G.hTop : G.hBot; // room toward it: sideways, and up or down
+    if (ux > 1e-3 && G.hw / ux > R0 + 12) s = Math.min(s, (G.hw / ux - R0) / d);
+    if (uy > 1e-3 && yl / uy > R0 + 12) s = Math.min(s, (yl / uy - R0) / d);
   }
-  const step = NICE.filter(n => n <= minHalf / s / 2).pop() || NICE[0];
-  for (let k = 1; k * step * s < G.diag; k++) {
-    const r = k * step * s;
+  const step = NICE.find(n => n * s >= 30) || NICE[NICE.length - 1]; // rings at least 30 px apart
+  for (let k = 1; R0 + k * step * s < G.diag; k++) {
+    const r = R0 + k * step * s;
     g += `<circle class="ring" r="${r.toFixed(1)}"/>`;
     if (r < G.hTop - 14) g += `<text class="ringlbl" x="5" y="${(-r - 5).toFixed(1)}">${fmtDist(k * step)}</text>`;
   }
-  if (pos.acc && pos.acc * s > BTN_CLEAR) g += `<circle class="acc" r="${(pos.acc * s).toFixed(1)}"/>`;
+  // your own position is only known to within this: everything on the radar could be off by as much
+  if (pos.acc >= 25) {
+    const r = R0 + pos.acc * s;
+    g += `<circle class="acc" r="${r.toFixed(1)}"/>` + (r + 16 < G.hBot ? `<text class="acclbl" text-anchor="middle" y="${(r + 13).toFixed(1)}">you: ±${fmtAcc(pos.acc)}</text>` : "");
+  }
 
   for (const v of ctx) {
     const [x, y] = project(pos, v, s);
@@ -570,7 +645,12 @@ function render(animate) {
   // markers: the 5 nearest + replacement buses right around you (grey, so the vehicle in front of you is never just missing)
   const items = [...top.map((v, i) => ({ v, attr: `data-i="${i}"` })), ...last.close.map((v, i) => ({ v, attr: `data-b="${i}"` }))];
   let blips = "";
-  items.forEach((it, n) => { it.n = n; [it.x0, it.y0] = project(pos, it.v, s); it.base = it.v.kind === "bus" ? "bus" : labelOf(it.v); });
+  items.forEach((it, n) => {
+    it.n = n; [it.x0, it.y0] = project(pos, it.v, s);
+    it.base = it.v.kind === "bus" ? "bus" : labelOf(it.v); it.dist = (it.v.kind === "train" ? "~" : "") + fmtDist(it.v.d);
+    it.lw = it.base.length * 8.8 + (it.v.turn ? 14 : it.v.noTrip ? 8 : 0) + 5 + it.dist.length * 6.2; // label width, roughly
+  });
+  const lbl = (it, cls, mark) => `<text class="bliplbl${cls}"><tspan>${esc(it.base)}</tspan>${mark}<tspan class="dl" dx="5">${it.dist}</tspan></text>`;
   for (const it of [...items].reverse()) { // buses drawn under, nearest on top
     const v = it.v, ring = v === sel ? `<circle class="selring" r="17"/>` : "";
     const at = `data-n="${it.n}"`;
@@ -578,7 +658,7 @@ function render(animate) {
       blips += `<g class="blip bus" ${it.attr} role="button" aria-label="replacement bus details" ${at}><circle r="26" fill="transparent"/>${ring}
         <rect x="-8.5" y="-8.5" width="17" height="17" rx="3" fill="#06110d" stroke="#8a9a94" stroke-width="2.4"/>
         <path d="M-4,-4 L4,4 M4,-4 L-4,4" stroke="#8a9a94" stroke-width="2.2" stroke-linecap="round"/>
-        <text class="bliplbl buslbl"></text></g>`;
+        ${lbl(it, " buslbl", "")}</g>`;
     } else {
       // coming toward you: solid dot with a glow · moving away: hollow ring, outlined arrow, grey label
       // short turn: dashed amber ring + ↩; one that turns back before your stop is hollow too
@@ -595,7 +675,7 @@ function render(animate) {
       blips += `<g class="blip ${away ? "away" : ""}" ${it.attr} role="button" aria-label="${esc(labelOf(v))}, ${esc(how)}: details" ${at}>
         <circle r="28" fill="transparent"/>${ring}
         <g class="vis">${arrow}${dot}</g>
-        <text class="bliplbl"><tspan></tspan>${turn ? `<tspan class="stl">↩\uFE0E</tspan>` : v.noTrip ? `<tspan class="ntl">?</tspan>` : ""}<tspan></tspan></text></g>`;
+        ${lbl(it, "", turn ? `<tspan class="stl">↩\uFE0E</tspan>` : v.noTrip ? `<tspan class="ntl">?</tspan>` : "")}</g>`;
     }
   }
   const ghosts = reveal ? `<g id="ghosts">${reveal.ghosts.map(gh => gh.html).join("")}</g>` : "";
@@ -603,7 +683,7 @@ function render(animate) {
   for (const it of items) {
     it.el = svg.querySelector(`[data-n="${it.n}"]`); it.dir = it.el.querySelector(".dir"); it.txt = it.el.querySelector("text");
   }
-  view = { G, items };
+  view = { G, items, s };
   place();
   if (reveal) sweepReveal(svg, items);
 }
@@ -688,47 +768,47 @@ function place() {
     const k = fit(it.x, it.y, G.w / 2 - 18, G.hTop + 4, G.yb);
     it.edge = k < 0.999; it.x *= k; it.y *= k; it.h = Math.hypot(it.x, it.y); it.rim = false;
   });
-  // anything under the ping button is fanned out around its rim, keeping its bearing where possible
-  const RIM = BTN_CLEAR + 12, inner = items.filter(it => it.h < RIM), GAP = 0.8;
-  inner.forEach(it => { it.a = it.h < 1 ? Math.PI / 2 : Math.atan2(it.y, it.x); });
-  const low = G.yb / RIM; // sine of the lowest angle the rim may use: an open card can hide its bottom
+  // Markers that would touch each other around the button's rim (vehicles right beside you, or ones squeezed in
+  // because a card leaves little room) are spread along it, each keeping its own distance from the rim.
+  // An open card can hide the rim's bottom arc.
+  const near = items.filter(it => it.h < R0 + 22), GAP = 0.5;
+  near.forEach(it => { it.a = it.h < 1 ? Math.PI / 2 : Math.atan2(it.y, it.x); it.r = Math.max(it.h, R0); });
+  const low = G.yb / Math.max(R0, ...near.map(it => it.r)); // sine of the lowest angle they may sit at
   if (low >= 1) {
-    for (let pass = 0; pass < 30 && inner.length > 1; pass++) {
-      inner.sort((a, b) => a.a - b.a);
-      inner.forEach((it, k) => {
-        const nx = inner[(k + 1) % inner.length]; let d = nx.a - it.a; if (k === inner.length - 1) d += 2 * Math.PI;
+    for (let pass = 0; pass < 30 && near.length > 1; pass++) {
+      near.sort((a, b) => a.a - b.a);
+      near.forEach((it, k) => {
+        const nx = near[(k + 1) % near.length]; let d = nx.a - it.a; if (k === near.length - 1) d += 2 * Math.PI;
         if (d < GAP) { it.a -= (GAP - d) / 2; nx.a += (GAP - d) / 2; }
       });
     }
-  } else if (inner.length) { // usable rim is an arc over the top, from lower-left round to lower-right
+  } else if (near.length) { // usable rim is an arc over the top, from lower-left round to lower-right
     const lim = Math.asin(Math.max(-1, low)), a0 = Math.PI - lim, L = Math.PI + 2 * lim;
-    inner.forEach(it => { const T = 2 * Math.PI, u = ((it.a - a0) % T + T) % T; it.u = u <= L ? u : u - L < T - u ? L : 0; });
+    near.forEach(it => { const T = 2 * Math.PI, u = ((it.a - a0) % T + T) % T; it.u = u <= L ? u : u - L < T - u ? L : 0; });
     for (let pass = 0; pass < 30; pass++) {
-      inner.sort((a, b) => a.u - b.u);
-      for (let k = 0; k + 1 < inner.length; k++) {
-        const d = inner[k + 1].u - inner[k].u;
-        if (d < GAP) { inner[k].u -= (GAP - d) / 2; inner[k + 1].u += (GAP - d) / 2; }
+      near.sort((a, b) => a.u - b.u);
+      for (let k = 0; k + 1 < near.length; k++) {
+        const d = near[k + 1].u - near[k].u;
+        if (d < GAP) { near[k].u -= (GAP - d) / 2; near[k + 1].u += (GAP - d) / 2; }
       }
-      inner.forEach(it => { it.u = Math.min(L, Math.max(0, it.u)); });
+      near.forEach(it => { it.u = Math.min(L, Math.max(0, it.u)); });
     }
-    inner.forEach(it => { it.a = a0 + it.u; });
+    near.forEach(it => { it.a = a0 + it.u; });
   }
-  inner.forEach(it => { it.x = RIM * Math.cos(it.a); it.y = RIM * Math.sin(it.a); it.rim = true; });
-  // nudge labels of bunched markers apart (nearest keeps its spot)
-  const placed = [];
+  near.forEach(it => { it.x = it.r * Math.cos(it.a); it.y = it.r * Math.sin(it.a); it.rim = true; });
+  // labels go right, except on the left of the button's rim or against the right edge; bunched ones are stacked
+  const boxes = [];
   items.forEach(it => {
-    let dy = 5; while (placed.some(([px, py]) => Math.abs(px - it.x) < 38 && Math.abs(py - (it.y + dy)) < 16)) dy += 16;
-    placed.push([it.x, it.y + dy]); it.ly = dy;
+    it.left = (it.rim && it.x < -8) || it.x + 14 + it.lw > G.w / 2 - 4;
+    const x0 = it.left ? it.x - 14 - it.lw : it.x + 14, x1 = x0 + it.lw;
+    const up = it.y > 0 ? -15 : 15; // stack toward the middle of the screen, away from the status and legend lines
+    let dy = 5; while (boxes.some(b => x0 < b.x1 + 4 && x1 > b.x0 - 4 && Math.abs(b.y - (it.y + dy)) < 15)) dy += up;
+    boxes.push({ x0, x1, y: it.y + dy }); it.ly = dy;
   });
   for (const it of items) {
     it.el.setAttribute("transform", `translate(${it.x.toFixed(1)},${it.y.toFixed(1)})`);
     if (it.dir) it.dir.setAttribute("transform", `rotate(${(it.v.heading - H).toFixed(1)})`);
-    // labels go right, except on the left of the button's rim or against the right edge
-    const left = (it.rim && it.x < -8) || it.x > G.w / 2 - 74;
-    it.txt.setAttribute("x", left ? -14 : 14); it.txt.setAttribute("text-anchor", left ? "end" : "start"); it.txt.setAttribute("y", it.ly);
-    const sp = it.txt.querySelectorAll("tspan"), far = it.edge ? ` · ${fmtDist(it.v.d)}` : ""; // pinned to the edge: say how far
-    if (sp.length) { sp[0].textContent = it.base; if (sp[sp.length - 1].textContent !== far) sp[sp.length - 1].textContent = far; }
-    else if (it.txt.textContent !== it.base + far) it.txt.textContent = it.base + far;
+    it.txt.setAttribute("x", it.left ? -14 : 14); it.txt.setAttribute("text-anchor", it.left ? "end" : "start"); it.txt.setAttribute("y", it.ly);
   }
 }
 
@@ -879,9 +959,11 @@ async function ping() {
   document.body.classList.add("scanning"); sweepStart();
   $("#status").textContent = "Pinging…";
   try {
+    const feed = streetcarFeed(); feed.catch(() => {}); // doesn't depend on where you are: fetch while location settles
     const pos = await getPosition();
+    $("#status").textContent = "Pinging…";
     const lines = lineDistances(pos);
-    const [sc, tr] = await Promise.allSettled([streetcars(pos), trains(pos, lines.filter(l => l.near <= NEAR_LINE))]);
+    const [sc, tr] = await Promise.allSettled([streetcars(pos, feed), trains(pos, lines.filter(l => l.near <= NEAR_LINE))]);
     let all = [...(sc.status === "fulfilled" ? sc.value.cars : []), ...(tr.status === "fulfilled" ? tr.value : [])]
       .sort((a, b) => a.d - b.d);
     // no distance cap: check farther lines whose trains could still be among the 5 nearest
@@ -898,6 +980,7 @@ async function ping() {
     const wait = MIN_SCAN_MS - (Date.now() - t0); if (wait > 0) await sleep(wait);
     const prev = sel && keyOf(sel);
     last = { pos, top, ctx: all.slice(SHOW), close };
+    pinged = pos.live ? { lat: pos.lat, lon: pos.lon, acc: pos.acc, t: Date.now() } : null;
     sel = prev ? [...top, ...close].find(v => keyOf(v) === prev) || null : null;
     // something right next to you (the vehicle at your stop?) → open its card so you can check its number
     const here = [...top, ...close].filter(v => v.kind !== "train" && v.d <= HERE_M + Math.min(pos.acc || 0, 40)).sort((a, b) => a.d - b.d)[0];
@@ -910,13 +993,15 @@ async function ping() {
     if (busesNear) notes.push(`ignored ${busesNear} replacement bus${busesNear > 1 ? "es" : ""}`);
     if (sc.status === "rejected") notes.push(`<span class="warn">streetcar feed down</span>`);
     if (tr.status === "rejected") notes.push(`<span class="warn">train feed down</span>`);
-    if (pos.acc > 150) notes.push(`<span class="warn">location ±${Math.round(pos.acc)} m</span>`);
+    if (pos.acc > 40) notes.push(`<span class="warn">your location is only good to ±${fmtAcc(pos.acc)}${pos.acc >= ROUGH_ACC ? ": is Precise Location off? See ⓘ" : ""}</span>`);
     if (pos.staleMin) notes.push(`<span class="warn">your location is ${pos.staleMin} min old${NATIVE ? "" : ", relaunch to refresh"}</span>`);
     $("#status").innerHTML = notes.join(" · ");
+    showWhere();
   } catch (e) {
     document.body.classList.remove("scanning"); sweepEnd(0);
     $("#status").innerHTML = `<span class="warn">${esc(e.message)}</span>`;
   } finally { busy = false; }
+  refine(); // a sharper fix may have arrived while this ping was running
 }
 
 // ---- events ---------------------------------------------------------------
@@ -931,6 +1016,7 @@ $("#sheet").addEventListener("click", e => { if (e.target.closest("[data-close]"
 $("#info").addEventListener("click", e => { if (e.target.closest("[data-close]")) $("#info").hidden = true; });
 $("#infoBtn").addEventListener("click", () => {
   const info = $("#info"); info.hidden = !info.hidden;
+  if (!info.hidden) showWhere();
   if (!info.hidden && sel) { sel = null; renderSheet(); render(false); }
 });
 // iOS only grants compass access from a tap, so the first tap anywhere asks (once per Safari session)
@@ -947,7 +1033,8 @@ $("#compassBtn").addEventListener("click", e => {
 });
 addEventListener("resize", () => render(false));
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && Date.now() - lastPing > 30000) ping();
+  if (document.visibilityState !== "visible") return watchStop(); // no GPS while you're not looking
+  if (Date.now() - lastPing > 30000) ping(); else if (pinged) watchStart();
 });
 if (ORIENT && !NATIVE) listen();
 $("#build").textContent = `Build ${document.querySelector('meta[name="build"]').content}${NATIVE ? " · iPhone app" : ""}`;
