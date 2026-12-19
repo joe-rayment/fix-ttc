@@ -28,13 +28,13 @@ html,body{margin:0;height:100%;overflow:hidden;color:var(--ink);overscroll-behav
 body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20 0%,#0a1d16 45%,var(--bg) 100%)}
 
 #radar{position:absolute;inset:0;width:100%;height:100%;touch-action:manipulation}
-#sweep{position:absolute;left:50%;top:50%;width:var(--D);height:var(--D);margin:calc(var(--D) / -2) 0 0 calc(var(--D) / -2);
+#sweep{position:absolute;left:50%;top:calc(50% + var(--cy, 0px));width:var(--D);height:var(--D);margin:calc(var(--D) / -2) 0 0 calc(var(--D) / -2);
   border-radius:50%;opacity:0;pointer-events:none;transition:opacity .25s;
   background:conic-gradient(from 0deg,#38e39a00 0deg,#38e39a00 300deg,#38e39a38 352deg,#38e39abb 360deg)}
 .scanning #sweep{opacity:1;animation:spin 1.6s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 
-#ping{position:absolute;left:50%;top:50%;width:84px;height:84px;margin:-42px 0 0 -42px;border-radius:50%;padding:0;
+#ping{position:absolute;left:50%;top:calc(50% + var(--cy, 0px));width:84px;height:84px;margin:-42px 0 0 -42px;border-radius:50%;padding:0;
   border:2px solid var(--sonar);background:radial-gradient(circle,#1d5a42 0%,#0d2a1f 70%);color:var(--sonar);
   font:800 14px/1 inherit;letter-spacing:.22em;text-indent:.22em;box-shadow:0 0 28px #38e39a55,0 0 0 6px #38e39a14;
   cursor:pointer;touch-action:manipulation;transition:transform .12s}
@@ -87,6 +87,7 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 @keyframes sel{from{opacity:1}to{opacity:.35}}
 
 .sheet{position:absolute;left:10px;right:10px;bottom:calc(var(--sb) + 10px);max-width:480px;margin:0 auto;
+  max-height:calc(100% - var(--st) - var(--sb) - 150px);overflow-y:auto;overscroll-behavior:contain;
   background:var(--sheet);border:1px solid #1f4a3a;border-radius:18px;padding:14px 16px 16px;
   -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 10px 40px #000c;animation:up .22s ease-out}
 .sheet[hidden]{display:none}
@@ -440,7 +441,17 @@ document.body.appendChild(safeEl);
 function geom() {
   const w = innerWidth, h = innerHeight, cs = getComputedStyle(safeEl);
   const st = parseFloat(cs.paddingTop) || 0, sb = parseFloat(cs.paddingBottom) || 0;
-  return { w, h, diag: Math.hypot(w / 2, h / 2), hw: w / 2 - 44, hTop: h / 2 - st - 58, hBot: h / 2 - sb - 50 };
+  // markers stay between the status line and the bottom edge; the radar centre (you + PING) is mid-screen
+  const topY = st + 58;
+  let botY = h - sb - 50, cy = h / 2;
+  // a vehicle card is open: move the radar up into the space above it, so PING and the dots stay uncovered
+  // (the card's max-height leaves at least ~150 px for this)
+  const card = $("#sheet");
+  if (!card.hidden) {
+    botY = Math.min(botY, card.offsetTop - 30);
+    cy = Math.min(h / 2, Math.max(st + 88, (topY + botY) / 2));
+  }
+  return { w, h, cy, diag: Math.hypot(w / 2, Math.max(cy, h - cy)), hw: w / 2 - 44, hTop: cy - topY, hBot: botY - cy };
 }
 
 function project(pos, v, s) {
@@ -454,8 +465,9 @@ let view = null; // { G, items }
 
 function render(animate) {
   const svg = $("#radar"), G = geom();
-  svg.setAttribute("viewBox", `${-G.w / 2} ${-G.h / 2} ${G.w} ${G.h}`);
+  svg.setAttribute("viewBox", `${-G.w / 2} ${(-G.cy).toFixed(1)} ${G.w} ${G.h}`);
   document.body.style.setProperty("--D", `${Math.ceil(G.diag * 2)}px`);
+  document.body.style.setProperty("--cy", `${(G.cy - G.h / 2).toFixed(1)}px`);
   svg.classList.toggle("anim", !!animate);
   // "facing" wedge, shown when the radar turns with the phone
   const fr = G.diag, fx = fr * Math.sin(22 * rad), fy = -fr * Math.cos(22 * rad);
@@ -687,7 +699,7 @@ function setHeading(h) { // true heading of the top of the screen (the iPhone ap
   if (!isFinite(h)) return;
   const first = heading == null;
   heading = norm(h);
-  if (first) { updateCompassUI(); setHint(); if (headUp) { render(false); renderSheet(); } }
+  if (first) { updateCompassUI(); setHint(); if (headUp) { renderSheet(); render(false); } }
   kick();
 }
 function listen() { // (re)attach: WebKit only starts delivering to listeners added once access is granted
@@ -749,7 +761,7 @@ async function ping() {
     const here = [...top, ...close].filter(v => v.kind !== "train" && v.d <= HERE_M + Math.min(pos.acc || 0, 40)).sort((a, b) => a.d - b.d)[0];
     if (here && !sel) { here.here = true; sel = here; }
     document.body.classList.remove("scanning");
-    render(true); renderSheet(); setHint();
+    renderSheet(); render(true); setHint();
 
     const notes = [new Date().toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit", timeZone: "America/Toronto" })];
     if (busesNear) notes.push(`ignored ${busesNear} replacement bus${busesNear > 1 ? "es" : ""}`);
@@ -770,13 +782,13 @@ $("#radar").addEventListener("click", e => {
   const g = e.target.closest(".blip[data-i],.blip[data-b]");
   sel = g && last ? (g.dataset.b != null ? last.close[+g.dataset.b] : last.top[+g.dataset.i]) : null;
   if (sel) { try { localStorage.setItem("railsonar.tapped", "1"); } catch {} $("#info").hidden = true; }
-  render(false); renderSheet(); setHint();
+  renderSheet(); render(false); setHint();
 });
-$("#sheet").addEventListener("click", e => { if (e.target.closest("[data-close]")) { sel = null; render(false); renderSheet(); } });
+$("#sheet").addEventListener("click", e => { if (e.target.closest("[data-close]")) { sel = null; renderSheet(); render(false); } });
 $("#info").addEventListener("click", e => { if (e.target.closest("[data-close]")) $("#info").hidden = true; });
 $("#infoBtn").addEventListener("click", () => {
   const info = $("#info"); info.hidden = !info.hidden;
-  if (!info.hidden && sel) { sel = null; render(false); renderSheet(); }
+  if (!info.hidden && sel) { sel = null; renderSheet(); render(false); }
 });
 // iOS only grants compass access from a tap, so the first tap anywhere asks (once per Safari session)
 document.addEventListener("click", () => { if (compassWaiting()) { startCompass(); updateCompassUI(); } }, true);
@@ -788,7 +800,7 @@ $("#compassBtn").addEventListener("click", e => {
     startCompass();
     if (compassDenied) $("#status").innerHTML = `<span class="warn">Compass access was declined. Quit Safari and reopen it to be asked again.</span>`;
   }
-  updateCompassUI(); setHint(); render(false); renderSheet(); kick();
+  updateCompassUI(); setHint(); renderSheet(); render(false); kick();
 });
 addEventListener("resize", () => render(false));
 document.addEventListener("visibilitychange", () => {

@@ -86,6 +86,36 @@ test("moving away is drawn hollow; coming toward you is solid", async () => {
   }
 });
 
+test("an open vehicle card never covers PING or the dot it's about", async () => {
+  for (const device of ["iPhone SE", "iPhone 13", "iPhone 15 Pro Max"]) for (const name of Object.keys(scenarios)) {
+    const t = await open(name, { device });
+    const n = await t.page.locator(".blip[data-i]").count();
+    for (let i = 0; i < n; i++) {
+      if (!(await t.page.$eval("#sheet", el => el.hidden))) await tapEl(t.page, "#sheet [data-close]");
+      await tapEl(t.page, `.blip[data-i="${i}"]`);
+      await t.page.waitForTimeout(250);
+      const r = await t.page.evaluate(() => {
+        const card = document.querySelector("#sheet"), ping = document.querySelector("#ping").getBoundingClientRect();
+        const sel = document.querySelector(".selring"), sr = sel && sel.getBoundingClientRect();
+        const hit = document.elementFromPoint(ping.x + ping.width / 2, ping.y + ping.height / 2);
+        return { open: !card.hidden, cardTop: card.offsetTop, pingTop: ping.top, pingBottom: ping.bottom,
+          pingHit: !!hit && !!hit.closest("#ping"), dotY: sr ? sr.top + sr.height / 2 : null };
+      });
+      const where = `${device} ${name} dot ${i}`;
+      assert.ok(r.open, `${where}: card didn't open`);
+      assert.ok(r.pingBottom <= r.cardTop - 4, `${where}: card (top ${r.cardTop}) covers PING (bottom ${r.pingBottom})`);
+      assert.ok(r.pingTop >= 0 && r.pingHit, `${where}: PING not tappable`);
+      assert.ok(r.dotY != null && r.dotY < r.cardTop, `${where}: selected dot hidden under the card`);
+    }
+    // closing the card puts the radar back in the middle
+    await tapEl(t.page, "#sheet [data-close]");
+    await t.page.waitForTimeout(150);
+    const mid = await t.page.evaluate(() => { const b = document.querySelector("#ping").getBoundingClientRect(); return Math.abs(b.top + b.height / 2 - innerHeight / 2); });
+    assert.ok(mid < 1, `${device} ${name}: PING not re-centred`);
+    await done(t);
+  }
+});
+
 test("launch coordinates are removed from the address after use", async () => {
   const t = await open("king-spadina", {}, at("king-spadina", ""));
   assert.equal(new URL(t.page.url()).search, "");
