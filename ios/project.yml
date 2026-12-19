@@ -1,4 +1,5 @@
 # XcodeGen spec: `brew install xcodegen && xcodegen` in this folder makes RailSonar.xcodeproj.
+# CI (.github/workflows/ios.yml) generates and builds it the same way.
 name: RailSonar
 options:
   deploymentTarget:
@@ -26,6 +27,7 @@ targets:
       path: RailSonar/Info.plist
       properties:
         CFBundleDisplayName: Rail Sonar
+        ITSAppUsesNonExemptEncryption: false
         NSLocationWhenInUseUsageDescription: Rail Sonar uses your location to find the streetcars and trains nearest you, and the compass to point the radar the way you're facing.
         UILaunchScreen:
           UIColorName: LaunchBackground

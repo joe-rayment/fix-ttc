@@ -1,7 +1,7 @@
 // Rail Sonar — personal iPhone app.
 //
-// A full-screen web view of the same page that's on GitHub Pages, so every push to main updates the app
-// with no reinstall. The app supplies location and compass heading itself (Core Location), so the page
+// A full-screen web view of the same page that's on GitHub Pages (built from web/), so every deploy updates
+// the app with no reinstall: it fetches the latest page at launch and after a long break. The app supplies location and compass heading itself (Core Location), so the page
 // never shows a web permission prompt: iOS asks for location once, the first time the app runs.
 
 import CoreLocation
@@ -38,6 +38,7 @@ final class Shell: NSObject, CLLocationManagerDelegate, WKNavigationDelegate, WK
     let web: WKWebView
     private let location = CLLocationManager()
     private var pageReady = false, loadFailed = false, active = false
+    private var loadedAt = Date.distantPast
     private var lastFix: CLLocation?
     private var lastHeading: Double?
 
@@ -57,7 +58,7 @@ final class Shell: NSObject, CLLocationManagerDelegate, WKNavigationDelegate, WK
         web.allowsLinkPreview = false
         web.navigationDelegate = self
         web.uiDelegate = self
-        web.load(URLRequest(url: appURL))
+        loadPage()
 
         location.delegate = self
         location.desiredAccuracy = kCLLocationAccuracyBest
@@ -66,10 +67,18 @@ final class Shell: NSObject, CLLocationManagerDelegate, WKNavigationDelegate, WK
         location.requestWhenInUseAuthorization()
     }
 
+    // always the latest deploy: skip the HTTP cache for the page itself
+    private func loadPage() {
+        loadFailed = false
+        loadedAt = Date()
+        web.load(URLRequest(url: appURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20))
+    }
+
     func setActive(_ isActive: Bool) {
         active = isActive
         if isActive {
-            if loadFailed { loadFailed = false; web.load(URLRequest(url: appURL)) }
+            // after a failed load or a long break, reload to pick up any new deploy
+            if loadFailed || Date().timeIntervalSince(loadedAt) > 30 * 60 { pageReady = false; loadPage() }
             startUpdates()
             js("railNative.foreground()") // re-ping if the last one is stale
         } else {

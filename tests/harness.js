@@ -1,0 +1,79 @@
+// Test harness: serves _site/ locally and answers every TTC feed request from recorded fixtures, so tests
+// are fast, offline and repeatable. Re-record with `npm run record` when the feeds or request patterns change.
+const http = require("http"), fs = require("fs"), path = require("path");
+const { chromium, devices } = require("playwright");
+
+const SITE = path.join(__dirname, "..", "_site");
+const FIXTURES = path.join(__dirname, "fixtures");
+const FEEDS = /^https:\/\/(retro\.umoiq\.com|webservices\.umoiq\.com|ntas\.ttc\.ca)\//;
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "application/javascript", ".png": "image/png",
+  ".webmanifest": "application/manifest+json" };
+
+function serve(root = SITE) {
+  return new Promise(resolve => {
+    const srv = http.createServer((req, res) => {
+      let p = decodeURIComponent(new URL(req.url, "http://x").pathname);
+      if (p.endsWith("/")) p += "index.html";
+      const file = path.join(root, path.normalize(p).replace(/^(\.\.[\\/])+/, ""));
+      fs.readFile(file, (err, data) => {
+        if (err) { res.writeHead(404); return res.end("not found"); }
+        res.writeHead(200, { "content-type": TYPES[path.extname(file)] || "application/octet-stream" }); res.end(data);
+      });
+    });
+    srv.listen(0, "127.0.0.1", () => resolve({ url: `http://127.0.0.1:${srv.address().port}/`, close: () => srv.close() }));
+  });
+}
+
+const fixtureFile = name => path.join(FIXTURES, `${name}.json`);
+const loadFixtures = name => JSON.parse(fs.readFileSync(fixtureFile(name), "utf8"));
+
+// Replays recorded feed responses; anything not recorded fails the request and is reported in `missing`.
+async function replay(page, name) {
+  const fx = loadFixtures(name), missing = [];
+  await page.route(FEEDS, route => {
+    const url = route.request().url(), hit = fx[url];
+    if (!hit) { missing.push(url); return route.fulfill({ status: 404, body: "{}", headers: { "access-control-allow-origin": "*" } }); }
+    return route.fulfill({ status: hit.status, body: hit.body,
+      headers: { "content-type": "application/json", "access-control-allow-origin": "*" } });
+  });
+  return missing;
+}
+
+// Records live feed responses for a scenario (used by tests/record.js).
+async function record(page, store) {
+  await page.route(FEEDS, async route => {
+    const res = await route.fetch();
+    store[route.request().url()] = { status: res.status(), body: await res.text() };
+    return route.fulfill({ response: res });
+  });
+}
+
+// A phone with optional iOS-style compass permission and/or the iPhone app bridge.
+async function phone(browser, { ios = false, native = false, device = "iPhone 13" } = {}) {
+  const ctx = await browser.newContext({ ...devices[device] });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await page.addInitScript(({ ios, native }) => {
+    window.__t = { geo: 0, perm: 0 };
+    const g = navigator.geolocation;
+    if (g) g.getCurrentPosition = () => { window.__t.geo++; }; // a call here = a browser location prompt
+    if (ios) DeviceOrientationEvent.requestPermission = () => { window.__t.perm++; return Promise.resolve("granted"); };
+    else delete DeviceOrientationEvent.requestPermission;
+    if (native) window.RAIL_NATIVE = true;
+    window.__compass = h => { // an iOS Safari deviceorientation event with a magnetic compass heading
+      const e = new Event("deviceorientation");
+      Object.defineProperty(e, "webkitCompassHeading", { value: h });
+      dispatchEvent(e);
+    };
+  }, { ios, native });
+  return { ctx, page, errors };
+}
+
+const ready = page => page.waitForFunction(() => document.querySelectorAll(".blip[data-i]").length > 0, null, { timeout: 15000 });
+async function tapEl(page, selector) {
+  const b = await page.locator(selector).first().boundingBox();
+  await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
+}
+
+module.exports = { chromium, serve, replay, record, phone, ready, tapEl, fixtureFile, SITE };

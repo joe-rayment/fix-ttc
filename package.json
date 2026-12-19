@@ -1,0 +1,14 @@
+{
+  "name": "rail-sonar",
+  "private": true,
+  "description": "Sonar for the nearest real TTC streetcars and trains: website + iPhone app shell",
+  "scripts": {
+    "build": "node tools/build-site.js",
+    "test": "node tools/build-site.js && node --test tests/app.test.js",
+    "record": "node tools/build-site.js && node tests/record.js",
+    "serve": "node tools/build-site.js && node -e \"require('./tests/harness').serve().then(s => console.log('Serving _site at ' + s.url))\""
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

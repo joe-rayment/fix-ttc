@@ -1,0 +1,59 @@
+# Website + the page the iPhone app loads: test on every push/PR, deploy web/ to GitHub Pages from main.
+name: Web
+
+on:
+  push:
+    branches: [main]
+    paths: ["web/**", "tests/**", "tools/build-site.js", "package.json", "package-lock.json", ".github/workflows/web.yml"]
+  pull_request:
+    paths: ["web/**", "tests/**", "tools/build-site.js", "package.json", "package-lock.json", ".github/workflows/web.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: false # never cut a Pages deploy short
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Build _site/ and run tests (TTC feeds replayed from tests/fixtures)
+        run: npm test
+      - uses: actions/upload-pages-artifact@v5
+        if: github.event_name != 'pull_request'
+        with:
+          path: _site
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Check GitHub Pages deploys from Actions
+        id: mode
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          t=$(gh api "repos/${{ github.repository }}/pages" --jq .build_type 2>/dev/null || echo off)
+          echo "build_type=$t" >> "$GITHUB_OUTPUT"
+          [ "$t" = workflow ] || echo "::warning::Not deployed: GitHub Pages source is '$t'. Set Settings → Pages → Source to 'GitHub Actions'."
+      - id: deploy
+        if: steps.mode.outputs.build_type == 'workflow'
+        uses: actions/deploy-pages@v5

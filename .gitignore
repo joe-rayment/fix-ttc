@@ -23,3 +23,7 @@ ios/*.xcodeproj/
 ios/RailSonar/Info.plist
 xcuserdata/
 DerivedData/
+
+# web build + test
+_site/
+node_modules/

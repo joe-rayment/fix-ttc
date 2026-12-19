@@ -10,19 +10,33 @@ The radar turns with your phone: up is the way you're facing, so the dots line u
 
 Static page, no server, no API keys. Both feeds allow browser access (CORS).
 
+## One codebase, two places
+| | What | Updates |
+|---|---|---|
+| `web/` | **Everything shared**: the radar, data, feeds, UI. This is the website *and* what the app shows. | Push to `main` → tested → live on Pages → the app picks it up on next launch |
+| `ios/` | Native shell only (~150 lines): full-screen web view + Core Location for position and compass | Push → compiled in CI; reinstall (or TestFlight) only when this changes |
+
+The page detects the app (`window.RAIL_NATIVE`) and takes location/heading from it instead of asking the browser; otherwise the two are identical.
+
+## Deploy pipeline (GitHub Actions)
+- **`.github/workflows/web.yml`**: on every push/PR touching `web/`, `tests/` or the build: builds `_site/` (stamps the commit + date, shown at the bottom of the ⓘ panel) and runs the end-to-end tests on an emulated iPhone, with TTC feeds replayed from `tests/fixtures/` so results don't depend on live traffic. On `main`, a green run deploys `_site/` to GitHub Pages. A red run deploys nothing.
+- **`.github/workflows/ios.yml`**: on changes to `ios/`: generates the Xcode project and compiles the app on a macOS runner. Optional TestFlight upload once set up (see [ios/README.md](ios/README.md)).
+
+One-time: **Settings → Pages → Build and deployment → Source: GitHub Actions.** (Until then the pipeline tests but skips the deploy with a warning.)
+
+Locally: `npm test` (needs `npm ci && npx playwright install chromium` once), `npm run serve` to try `_site/` in a browser, `npm run record` to re-record the feed fixtures after changing what the page requests.
+
 ## iPhone app (personal, no prompts)
-`ios/` is a small native app that shows this same page but gets location and compass from iOS directly, so
-nothing asks for permission after the first run and private browsing doesn't matter. Setup: [ios/README.md](ios/README.md).
+`ios/` gets location and compass from iOS directly, so nothing asks for permission after the first run and private browsing doesn't matter. Setup: [ios/README.md](ios/README.md).
 
 ## Install on iPhone (web)
-1. Enable GitHub Pages: repo **Settings → Pages → Build and deployment → Deploy from a branch →** pick the branch, `/ (root)` → Save.
-2. Open the Pages URL in **Safari** → Share → **Add to Home Screen**. Allow location.
-3. Optional: Shortcuts app → new shortcut → *Open URLs* (the Pages URL) → assign to the Action Button / Lock Screen / Control Center.
+1. Open https://joe-rayment.github.io/fix-ttc/ in **Safari** → Share → **Add to Home Screen**. Allow location.
+2. Optional: Shortcuts app → new shortcut → *Open URLs* (the Pages URL) → assign to the Action Button / Lock Screen / Control Center.
 
 ### No location prompts: launch from a Shortcut
 iOS can re-ask for location in home-screen web apps. To avoid that, let the Shortcuts app get your location (permission granted once) and pass it in:
 1. Shortcuts → **+** → add **Get Current Location**.
-2. Add **Open URLs** with `https://<your-pages-url>/?lat=`[Current Location → Latitude]`&lon=`[Current Location → Longitude].
+2. Add **Open URLs** with `https://joe-rayment.github.io/fix-ttc/?lat=`[Current Location → Latitude]`&lon=`[Current Location → Longitude].
 3. Add the shortcut to the Home Screen or the Action Button. On first run choose **Always Allow**.
 
 The page uses that position for 2 minutes, then switches to live location if Safari already allows it, otherwise it keeps the launch position and says how old it is.
@@ -33,6 +47,6 @@ Test any location: `?lat=43.6455&lon=-79.3953&fixed`.
 Subway/LRT platform order and run times come from TTC GTFS (`rail-lines.js`). When stations change:
 ```
 curl -L -o gtfs.zip https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/7795b45e-e65a-4465-81fc-c36b9dfff169/resource/cfb6b2b8-6191-41e3-bda1-b175c51148cb/download/opendata_ttc_schedules.zip
-unzip gtfs.zip -d gtfs && python3 tools/build_rail_lines.py gtfs > rail-lines.js
+unzip gtfs.zip -d gtfs && python3 tools/build_rail_lines.py gtfs > web/rail-lines.js
 ```
 Streetcar routes/stops are fetched live and cached (6 h).

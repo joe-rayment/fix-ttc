@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Regenerate rail-lines.js from TTC's GTFS static feed.
 
-Usage: python3 tools/build_rail_lines.py path/to/unzipped/gtfs > rail-lines.js
+Usage: python3 tools/build_rail_lines.py path/to/unzipped/gtfs > web/rail-lines.js
 
 For each rail line (1, 2, 4 subway; 5, 6 LRT) and direction, takes the longest
 scheduled trip and records its platforms in order with the scheduled running
