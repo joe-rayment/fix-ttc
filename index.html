@@ -46,8 +46,18 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 #top{position:absolute;left:0;right:0;top:calc(var(--st) + 10px);padding:0 14px;display:flex;align-items:center;gap:10px;pointer-events:none}
 #status{flex:1;font-size:13px;color:var(--muted);text-shadow:0 1px 6px #000}
 #status .warn{color:var(--warn)}
-#infoBtn{pointer-events:auto;flex:none;width:32px;height:32px;border-radius:50%;border:1px solid var(--rule);
+#infoBtn,#compassBtn{pointer-events:auto;flex:none;width:32px;height:32px;border-radius:50%;border:1px solid var(--rule);
   background:#0c1b16cc;color:var(--muted);font:700 15px/1 Georgia,serif;font-style:italic;cursor:pointer}
+#compassBtn{display:none;padding:0}
+#compassBtn.show{display:block}
+#compassBtn svg{display:block;width:100%;height:100%}
+#compassBtn path{fill:var(--muted)}
+.headup #compassBtn{border-color:var(--sonar-dim)}
+.headup #compassBtn .n{fill:var(--sc)}
+#compassBtn.wait{animation:cwait 1.2s ease-in-out infinite alternate}
+@keyframes cwait{from{box-shadow:0 0 0 0 #38e39a00}to{box-shadow:0 0 0 5px #38e39a55}}
+.fov{opacity:0;transition:opacity .4s;pointer-events:none}
+.headup .fov{opacity:1}
 #hint{position:absolute;left:0;right:0;bottom:calc(var(--sb) + 18px);text-align:center;font-size:13px;color:var(--muted);
   pointer-events:none;transition:opacity .3s}
 .sheet-open #hint{opacity:0}
@@ -64,7 +74,7 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 .blip{cursor:pointer}
 .blip.away .vis{opacity:.45}
 .bliplbl{font:800 14px -apple-system,system-ui,sans-serif;fill:#fff;paint-order:stroke;stroke:#06110d;stroke-width:4px;stroke-linejoin:round}
-.ctx{opacity:.35;pointer-events:none}
+.ctx{fill-opacity:.35;pointer-events:none}
 .buslbl{fill:#a9b8b2;font-size:12px;font-weight:700}
 .selring{fill:none;stroke:#fff;stroke-width:2;animation:sel 1.2s ease-in-out infinite alternate}
 @keyframes sel{from{opacity:1}to{opacity:.35}}
@@ -90,7 +100,14 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 .chip.ok{background:#38e39a22;color:var(--sonar)}
 .chip.warn{background:#ffb34722;color:var(--warn)}
 .busbig{color:var(--warn)}
-.sh-link{display:inline-block;margin-top:12px;color:var(--sonar);font-weight:600;font-size:15px;text-decoration:none}
+.dirn{display:flex;align-items:center;gap:12px;margin-top:12px;padding:10px 12px;border-radius:14px;background:#38e39a12;border:1px solid #38e39a2e}
+.dirn svg{flex:none;width:42px;height:42px}
+.dirn .arw{fill:var(--sonar)}
+.dirn .chk{fill:none;stroke:var(--sonar);stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
+.dirn .txt{flex:1;min-width:0}
+.dirn .txt b{display:block;font-size:16px}
+.dirn .txt span{display:block;font-size:14px;color:var(--muted)}
+.dirn a{flex:none;align-self:flex-start;color:var(--sonar);font-weight:600;font-size:13px;text-decoration:none;padding:2px 0 8px 8px}
 #info p{margin:0 0 8px;font-size:14px;color:var(--muted);line-height:1.5}
 #info p:first-of-type{margin-top:10px}
 </style>
@@ -99,13 +116,18 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 <svg id="radar" aria-hidden="true"></svg>
 <div id="sweep"></div>
 <button id="ping" type="button" aria-label="Ping for the 5 nearest streetcars and trains">PING</button>
-<div id="top"><div id="status">Tap PING</div><button id="infoBtn" type="button" aria-label="About">i</button></div>
+<div id="top"><div id="status">Tap PING</div>
+  <button id="compassBtn" type="button" aria-label="Compass"><svg viewBox="-16 -16 32 32"><g id="needle">
+    <path class="n" d="M0,-11 L4,0 L-4,0 Z"/><path class="s" d="M0,11 L4,0 L-4,0 Z"/></g></svg></button>
+  <button id="infoBtn" type="button" aria-label="About">i</button></div>
 <div id="hint"></div>
 
 <section id="sheet" class="sheet" hidden aria-live="polite"></section>
 <section id="info" class="sheet" hidden>
   <div class="sh-head"><div class="sh-title">Rail Sonar</div><button class="x" type="button" data-close aria-label="Close">×</button></div>
-  <p>The centre is you. Tap it to ping; tap a dot for details. North is up. The 5 nearest are labelled, others are faint.</p>
+  <p>The centre is you. Tap it to ping; tap a dot for details and which stop to walk to. The radar turns with your
+    phone, so up is the way you're facing; tap the compass for north-up. The 5 nearest are labelled, others are faint;
+    ones off the edge of the screen show their distance.</p>
   <p>Only real streetcars (TTC fleet #4400–4699) and subway/LRT trains are shown. Replacement buses running under streetcar
     route numbers never count toward the 5 nearest; within 150 m they appear as grey ✕ squares so you can check the
     vehicle in front of you. Arrows show direction of travel; dimmed dots are moving away from you.</p>
@@ -394,26 +416,39 @@ function project(pos, v, s) {
   return [dx * s, -dy * s];
 }
 
+// The radar is built once per ping/tap by render(); place() then positions everything for the current
+// heading, so turning the phone only moves existing elements (taps keep working mid-turn).
+let view = null; // { G, items }
+
 function render(animate) {
   const svg = $("#radar"), G = geom();
   svg.setAttribute("viewBox", `${-G.w / 2} ${-G.h / 2} ${G.w} ${G.h}`);
   document.body.style.setProperty("--D", `${Math.ceil(G.diag * 2)}px`);
   svg.classList.toggle("anim", !!animate);
-  let g = `<line class="axis" x1="${-G.w / 2}" y1="0" x2="${G.w / 2}" y2="0"/><line class="axis" x1="0" y1="${-G.h / 2}" x2="0" y2="${G.h / 2}"/>
-    <text class="north" x="0" y="${(-G.hTop - 8).toFixed(0)}" text-anchor="middle">N</text>`;
+  // "facing" wedge, shown when the radar turns with the phone
+  const fr = G.diag, fx = fr * Math.sin(22 * rad), fy = -fr * Math.cos(22 * rad);
+  let g = `<defs><radialGradient id="fovg" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="${fr.toFixed(0)}">
+      <stop offset="0" stop-color="#38e39a" stop-opacity=".2"/><stop offset=".8" stop-color="#38e39a" stop-opacity="0"/></radialGradient></defs>
+    <path class="fov" fill="url(#fovg)" d="M0,0 L${(-fx).toFixed(1)},${fy.toFixed(1)} A${fr.toFixed(1)} ${fr.toFixed(1)} 0 0 1 ${fx.toFixed(1)},${fy.toFixed(1)} Z"/>`;
+  let rot = `<line class="axis" x1="${-G.diag}" y1="0" x2="${G.diag}" y2="0"/><line class="axis" x1="0" y1="${-G.diag}" x2="0" y2="${G.diag}"/>`;
+  const north = `<text id="north" class="north" text-anchor="middle" dy=".36em">N</text>`;
 
   if (!last) { // idle: decorative rings only
     const step = Math.min(G.w, G.h) / 5;
     for (let r = step; r < G.diag; r += step) g += `<circle class="ring" r="${r.toFixed(1)}"/>`;
-    svg.innerHTML = g; return;
+    svg.innerHTML = g + `<g id="rot">${rot}</g>` + north;
+    view = { G, items: [] }; place(); return;
   }
 
   const { pos, top, ctx } = last;
-  // scale: fit all 5 nearest on screen (north up), never zoom in past ~150 m to the nearest edge
-  const minHalf = Math.min(G.hw, G.hTop, G.hBot);
+  // scale: fit all 5 nearest on screen, never zoom in past ~150 m to the nearest edge. North-up fits the
+  // screen's rectangle; turning with the phone fits a circle, since any of them can swing to the side.
+  // (Anything that still spills off, like a close replacement bus, is pinned to the edge with its distance.)
+  const minHalf = Math.min(G.hw, G.hTop, G.hBot), R = Math.min(G.w / 2 - 24, G.hTop, G.hBot);
   let s = minHalf / 150;
   for (const v of top) {
     const [x, y] = project(pos, v, 1);
+    if (headingMode()) { const d = Math.hypot(x, y); if (d) s = Math.min(s, R / d); continue; }
     if (x) s = Math.min(s, G.hw / Math.abs(x));
     if (y < 0) s = Math.min(s, G.hTop / -y); else if (y > 0) s = Math.min(s, G.hBot / y);
   }
@@ -425,17 +460,63 @@ function render(animate) {
   }
   if (pos.acc && pos.acc * s > BTN_CLEAR) g += `<circle class="acc" r="${(pos.acc * s).toFixed(1)}"/>`;
 
-  const halfW = G.w / 2, halfH = G.h / 2;
   for (const v of ctx) {
     const [x, y] = project(pos, v, s);
-    if (Math.abs(x) > halfW || Math.abs(y) > halfH) continue;
-    g += `<circle class="${animate ? "blip " : ""}ctx" style="animation-delay:${Math.round(1100 * Math.hypot(x, y) / G.diag)}ms"
+    if (Math.hypot(x, y) > G.diag) continue;
+    rot += `<circle class="${animate ? "blip " : ""}ctx" style="animation-delay:${Math.round(1100 * Math.hypot(x, y) / G.diag)}ms"
       cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="${colorOf(v)}"/>`;
   }
 
   // markers: the 5 nearest + replacement buses right around you (grey, so the vehicle in front of you is never just missing)
   const items = [...top.map((v, i) => ({ v, attr: `data-i="${i}"` })), ...last.close.map((v, i) => ({ v, attr: `data-b="${i}"` }))];
-  items.forEach(it => { [it.x, it.y] = project(pos, it.v, s); it.h = Math.hypot(it.x, it.y); });
+  let blips = "";
+  items.forEach((it, n) => { it.n = n; [it.x0, it.y0] = project(pos, it.v, s); it.base = it.v.kind === "bus" ? "bus" : labelOf(it.v); });
+  for (const it of [...items].reverse()) { // buses drawn under, nearest on top
+    const v = it.v, ring = v === sel ? `<circle class="selring" r="17"/>` : "";
+    const at = `data-n="${it.n}" style="animation-delay:${Math.round(1100 * Math.hypot(it.x0, it.y0) / G.diag)}ms"`;
+    if (v.kind === "bus") {
+      blips += `<g class="blip bus" ${it.attr} role="button" aria-label="replacement bus details" ${at}><circle r="26" fill="transparent"/>${ring}
+        <rect x="-8.5" y="-8.5" width="17" height="17" rx="3" fill="#06110d" stroke="#8a9a94" stroke-width="2.4"/>
+        <path d="M-4,-4 L4,4 M4,-4 L-4,4" stroke="#8a9a94" stroke-width="2.2" stroke-linecap="round"/>
+        <text class="bliplbl buslbl"></text></g>`;
+    } else {
+      const arrow = v.heading == null ? "" : `<path class="dir" d="M0,-22 L6.5,-12 L-6.5,-12 Z" fill="${colorOf(v)}"/>`;
+      blips += `<g class="blip ${v.approaching === false ? "away" : ""}" ${it.attr} role="button" aria-label="${esc(labelOf(v))} details" ${at}>
+        <circle r="28" fill="transparent"/>${ring}
+        <g class="vis">${arrow}<circle r="9.5" fill="${colorOf(v)}" stroke="#06110d" stroke-width="2.4"/></g>
+        <text class="bliplbl"></text></g>`;
+    }
+  }
+  if (animate) blips += `<circle class="ripple" r="${G.diag.toFixed(0)}"/>`;
+  svg.innerHTML = g + `<g id="rot">${rot}</g>` + north + blips;
+  for (const it of items) {
+    it.el = svg.querySelector(`[data-n="${it.n}"]`); it.dir = it.el.querySelector(".dir"); it.txt = it.el.querySelector("text");
+  }
+  view = { G, items };
+  place();
+}
+
+function place() {
+  if (!view) return;
+  const { G, items } = view, H = dispH, c = Math.cos(-H * rad), sn = Math.sin(-H * rad);
+  const turnXY = (x, y) => [x * c - y * sn, x * sn + y * c];
+  const rotEl = $("#rot"); if (rotEl) rotEl.setAttribute("transform", `rotate(${(-H).toFixed(2)})`);
+  $("#needle").setAttribute("transform", `rotate(${(-H).toFixed(1)})`);
+  // shrink a point along its bearing until it's inside the box
+  const fit = (x, y, xl, yt, yb) => Math.min(1, x ? xl / Math.abs(x) : 1, y < 0 ? yt / -y : y > 0 ? yb / y : 1);
+  const nEl = $("#north");
+  if (nEl) {
+    const [nx, ny] = turnXY(0, -5000), k = fit(nx, ny, G.w / 2 - 14, G.hTop + 8, G.hBot + 22);
+    nEl.setAttribute("x", (nx * k).toFixed(1)); nEl.setAttribute("y", (ny * k).toFixed(1));
+  }
+  updateDirections();
+  if (!items.length) return;
+
+  items.forEach(it => {
+    [it.x, it.y] = turnXY(it.x0, it.y0);
+    const k = fit(it.x, it.y, G.w / 2 - 18, G.hTop + 4, G.hBot + 18);
+    it.edge = k < 0.999; it.x *= k; it.y *= k; it.h = Math.hypot(it.x, it.y); it.rim = false;
+  });
   // anything under the ping button is fanned out around its rim, keeping its bearing where possible
   const RIM = BTN_CLEAR + 12, inner = items.filter(it => it.h < RIM);
   inner.forEach(it => { it.a = it.h < 1 ? Math.PI / 2 : Math.atan2(it.y, it.x); });
@@ -453,25 +534,15 @@ function render(animate) {
     let dy = 5; while (placed.some(([px, py]) => Math.abs(px - it.x) < 38 && Math.abs(py - (it.y + dy)) < 16)) dy += 16;
     placed.push([it.x, it.y + dy]); it.ly = dy;
   });
-  for (const it of [...items].reverse()) { // buses drawn under, nearest on top
-    const v = it.v, ring = v === sel ? `<circle class="selring" r="17"/>` : "";
-    const lx = it.rim && it.x < -8 ? `x="-14" text-anchor="end"` : `x="14"`; // rim labels point away from the button
-    const at = `transform="translate(${it.x.toFixed(1)},${it.y.toFixed(1)})" style="animation-delay:${Math.round(1100 * Math.hypot(it.x, it.y) / G.diag)}ms"`;
-    if (v.kind === "bus") {
-      g += `<g class="blip bus" ${it.attr} role="button" aria-label="replacement bus details" ${at}><circle r="26" fill="transparent"/>${ring}
-        <rect x="-8.5" y="-8.5" width="17" height="17" rx="3" fill="#06110d" stroke="#8a9a94" stroke-width="2.4"/>
-        <path d="M-4,-4 L4,4 M4,-4 L-4,4" stroke="#8a9a94" stroke-width="2.2" stroke-linecap="round"/>
-        <text class="bliplbl buslbl" ${lx} y="${it.ly}">bus</text></g>`;
-    } else {
-      const arrow = v.heading == null ? "" : `<path d="M0,-22 L6.5,-12 L-6.5,-12 Z" fill="${colorOf(v)}" transform="rotate(${v.heading.toFixed(0)})"/>`;
-      g += `<g class="blip ${v.approaching === false ? "away" : ""}" ${it.attr} role="button" aria-label="${esc(labelOf(v))} details" ${at}>
-        <circle r="28" fill="transparent"/>${ring}
-        <g class="vis">${arrow}<circle r="9.5" fill="${colorOf(v)}" stroke="#06110d" stroke-width="2.4"/></g>
-        <text class="bliplbl" ${lx} y="${it.ly}">${esc(labelOf(v))}</text></g>`;
-    }
+  for (const it of items) {
+    it.el.setAttribute("transform", `translate(${it.x.toFixed(1)},${it.y.toFixed(1)})`);
+    if (it.dir) it.dir.setAttribute("transform", `rotate(${(it.v.heading - H).toFixed(1)})`);
+    // labels go right, except on the left of the button's rim or against the right edge
+    const left = (it.rim && it.x < -8) || it.x > G.w / 2 - 74;
+    it.txt.setAttribute("x", left ? -14 : 14); it.txt.setAttribute("text-anchor", left ? "end" : "start"); it.txt.setAttribute("y", it.ly);
+    const lbl = it.base + (it.edge ? ` · ${fmtDist(it.v.d)}` : ""); // pinned to the edge: say how far
+    if (it.txt.textContent !== lbl) it.txt.textContent = lbl;
   }
-  if (animate) g += `<circle class="ripple" r="${G.diag.toFixed(0)}"/>`;
-  svg.innerHTML = g;
 }
 
 function renderSheet() {
@@ -494,14 +565,38 @@ function renderSheet() {
   if (sc) meta.push(gpsText(v));
   else meta.push("position estimated from TTC next-train times");
   const verify = sc ? `<div class="sh-id"><span class="chip ok">✓ Streetcar</span> car <b>${esc(v.id)}</b>${v.here ? " · the number on the one in front of you should match" : ""}</div>` : "";
-  const link = v.stop && v.stop.lat != null
-    ? `<a class="sh-link" href="https://maps.apple.com/?daddr=${v.stop.lat},${v.stop.lon}&dirflg=w" target="_blank" rel="noopener">Walk to ${esc(stopName)} ↗</a>` : "";
   sh.innerHTML = `<div class="sh-head">${badge}
       <div class="sh-title">${esc(v.routeName || "")}${dir ? ` · ${esc(dir)}` : ""}${v.dest ? `<span class="to">→ ${esc(v.dest)}</span>` : ""}</div>
       <button class="x" type="button" data-close aria-label="Close">×</button></div>
     ${verify}<div class="sh-big ${cls}">${big}</div>
-    <div class="sh-meta">${meta.join(" · ")}</div>${link}`;
+    <div class="sh-meta">${meta.join(" · ")}</div>${directionsHTML(v, stopName)}`;
   sh.hidden = false;
+  updateDirections();
+}
+
+// Where to stand to catch it: the stop on its route (its direction) nearest you, or the station.
+const AT_STOP_M = 25;
+function directionsHTML(v, stopName) {
+  if (!v.stop || v.stop.lat == null || v.approaching === false) return "";
+  const m = meters(last.pos, v.stop), sc = v.kind === "sc";
+  const side = (String(v.stop.title).match(/\b(north|south|east|west)\s+side\b/i) || [""])[0].toLowerCase();
+  const name = sc ? stopName : /station$/i.test(stopName) ? stopName : `${stopName} Station`;
+  if (m <= AT_STOP_M) return `<div class="dirn"><svg viewBox="-20 -20 40 40"><path class="chk" d="M-10,1 L-3,8 L11,-7"/></svg>
+    <div class="txt"><b>You're at the ${esc(name)} ${sc ? "stop" : ""}</b>${side ? `<span>${side}</span>` : ""}</div></div>`;
+  const walk = Math.max(1, Math.round(m * 1.25 / 80)); // street grid ≈ 1.25 × straight line, 80 m/min
+  return `<div class="dirn" data-brg="${bearing(last.pos, v.stop).toFixed(1)}" data-m="${m}" data-side="${side}" data-walk="${walk}">
+    <svg viewBox="-20 -20 40 40"><path class="arw" d="M0,-17 L12,11 L0,5 L-12,11 Z"/></svg>
+    <div class="txt"><b>Walk to ${esc(name)}</b><span></span></div>
+    <a href="https://maps.apple.com/?daddr=${v.stop.lat},${v.stop.lon}&dirflg=w" target="_blank" rel="noopener">Maps ↗</a></div>`;
+}
+const REL = ["ahead", "ahead-right", "to your right", "behind-right", "behind you", "behind-left", "to your left", "ahead-left"];
+function updateDirections() { // the arrow points where the radar shows the stop: relative to your phone, or north-up
+  const d = document.querySelector("#sheet:not([hidden]) .dirn[data-brg]"); if (!d) return;
+  const brg = +d.dataset.brg, H = dispH, rel = norm(brg - H);
+  d.querySelector(".arw").setAttribute("transform", `rotate(${rel.toFixed(1)})`);
+  const where = headingMode() ? REL[Math.round(rel / 45) % 8] : compass(brg);
+  const txt = [`${fmtDist(+d.dataset.m)} ${where}`, d.dataset.side, +d.dataset.walk > 1 && `${d.dataset.walk} min walk`].filter(Boolean).join(" · ");
+  const sp = d.querySelector(".txt span"); if (sp.textContent !== txt) sp.textContent = txt;
 }
 const gpsText = v => `GPS ${v.age < 90 ? v.age + " s" : Math.round(v.age / 60) + " min"} ago${v.speed > 3 ? `, ${Math.round(v.speed)} km/h` : ", stopped"}`;
 function busSheet(v) {
@@ -518,7 +613,61 @@ function busSheet(v) {
 }
 
 function setHint() {
-  $("#hint").textContent = !last ? "" : !last.top.length ? "Nothing found nearby" : tapped() ? "" : "Tap a dot for details";
+  $("#hint").textContent = !last ? "" : !last.top.length ? "Nothing found nearby"
+    : compassWaiting() ? "Tap anywhere to turn on the compass" : tapped() ? "" : "Tap a dot for details";
+}
+
+// ---- compass: turn the radar so up is the way you're facing ----------------
+// iOS reports magnetic heading (WebKit uses CLHeading.magneticHeading); Toronto's declination is ~10° west.
+const DECL = -10.1;
+const ORIENT = typeof DeviceOrientationEvent !== "undefined";
+const NEEDS_PERM = ORIENT && typeof DeviceOrientationEvent.requestPermission === "function"; // iOS
+const pref = (k, d) => { try { const v = localStorage.getItem("railsonar." + k); return v == null ? d : v === "1"; } catch { return d; } };
+let headUp = pref("headup", true); // you want the radar to turn with the phone
+let heading = null;                // true heading of the top of the screen, from the latest reading
+let dispH = 0;                     // heading the radar is drawn at; eases toward the reading
+let permAsked = false, compassDenied = false, noSensor = false, frame = 0;
+const norm = a => (a % 360 + 360) % 360;
+const headingMode = () => headUp && heading != null;
+const compassWaiting = () => headUp && heading == null && NEEDS_PERM && !permAsked;
+
+function onOrient(e) {
+  let h;
+  if (typeof e.webkitCompassHeading === "number" && e.webkitCompassHeading >= 0) h = e.webkitCompassHeading; // iOS
+  else if (e.absolute && e.alpha != null) h = 360 - e.alpha; // Android (deviceorientationabsolute)
+  else return;
+  const scr = typeof window.orientation === "number" ? window.orientation : (screen.orientation && screen.orientation.angle) || 0;
+  const first = heading == null;
+  heading = norm(h + DECL + scr);
+  if (first) { updateCompassUI(); setHint(); if (headUp) { render(false); renderSheet(); } }
+  kick();
+}
+function listen() { // (re)attach: WebKit only starts delivering to listeners added once access is granted
+  for (const t of ["deviceorientationabsolute", "deviceorientation"]) { removeEventListener(t, onOrient); addEventListener(t, onOrient); }
+}
+function startCompass() { // iOS: must run inside a tap
+  if (!NEEDS_PERM) return listen();
+  if (permAsked || heading != null) return;
+  permAsked = true; setHint();
+  DeviceOrientationEvent.requestPermission().then(r => {
+    if (r === "granted") { listen(); setTimeout(() => { if (heading == null) { noSensor = true; updateCompassUI(); } }, 4000); }
+    else { compassDenied = true; updateCompassUI(); }
+  }).catch(() => { permAsked = false; setHint(); });
+}
+function kick() { if (!frame) frame = requestAnimationFrame(tick); }
+function tick() { // ease toward the reading: smooths compass jitter and animates mode switches
+  frame = 0;
+  const target = headingMode() ? heading : 0, d = (target - dispH + 540) % 360 - 180;
+  if (Math.abs(d) < 0.05) return;
+  if (Math.abs(d) < 0.4) dispH = target; else { dispH = norm(dispH + d * 0.25); kick(); }
+  place();
+}
+function updateCompassUI() {
+  const b = $("#compassBtn");
+  b.classList.toggle("show", heading != null || (NEEDS_PERM && !noSensor));
+  b.classList.toggle("wait", compassWaiting());
+  document.body.classList.toggle("headup", headingMode());
+  b.setAttribute("aria-label", headingMode() ? "Radar turns with your phone. Tap for north up." : "North up. Tap to turn the radar with your phone.");
 }
 
 // ---- ping -----------------------------------------------------------------
@@ -581,10 +730,24 @@ $("#infoBtn").addEventListener("click", () => {
   const info = $("#info"); info.hidden = !info.hidden;
   if (!info.hidden && sel) { sel = null; render(false); renderSheet(); }
 });
+// iOS only grants compass access from a tap, so the first tap anywhere asks (once per Safari session)
+document.addEventListener("click", () => { if (compassWaiting()) { startCompass(); updateCompassUI(); } }, true);
+$("#compassBtn").addEventListener("click", e => {
+  e.stopPropagation();
+  headUp = !headingMode();
+  try { localStorage.setItem("railsonar.headup", headUp ? "1" : "0"); } catch {}
+  if (headUp) {
+    startCompass();
+    if (compassDenied) $("#status").innerHTML = `<span class="warn">Compass access was declined. Quit Safari and reopen it to be asked again.</span>`;
+  }
+  updateCompassUI(); setHint(); render(false); renderSheet(); kick();
+});
 addEventListener("resize", () => render(false));
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && Date.now() - lastPing > 30000) ping();
 });
+if (ORIENT) listen();
+updateCompassUI();
 render(false);
 ping();
 </script>
