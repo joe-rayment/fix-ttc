@@ -73,7 +73,13 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 .anim .blip{opacity:0;animation:blip .45s ease-out forwards}
 @keyframes blip{from{opacity:0}to{opacity:1}}
 .blip{cursor:pointer}
-.blip.away .vis{opacity:.45}
+.blip.away .vis{opacity:.85}
+.blip.away .bliplbl{fill:#9fb3ab;font-weight:600}
+.halo{opacity:.22}
+.lg i{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 5px 0 0;vertical-align:-.5px}
+.lg .on{background:var(--ink);box-shadow:0 0 0 3px #e8f3ee33}
+.lg .off{border:2px solid var(--ink);width:10px;height:10px;opacity:.85}
+.lg b{font-weight:400;margin-right:14px}
 .bliplbl{font:800 14px -apple-system,system-ui,sans-serif;fill:#fff;paint-order:stroke;stroke:#06110d;stroke-width:4px;stroke-linejoin:round}
 .ctx{fill-opacity:.35;pointer-events:none}
 .buslbl{fill:#a9b8b2;font-size:12px;font-weight:700}
@@ -132,7 +138,7 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
     ones off the edge of the screen show their distance.</p>
   <p>Only real streetcars (TTC fleet #4400–4699) and subway/LRT trains are shown. Replacement buses running under streetcar
     route numbers never count toward the 5 nearest; within 150 m they appear as grey ✕ squares so you can check the
-    vehicle in front of you. Arrows show direction of travel; dimmed dots are moving away from you.</p>
+    vehicle in front of you. Arrows show direction of travel. Solid, glowing dots are coming toward you; hollow rings are moving away.</p>
   <p>Verify: ping when a vehicle is at your stop. Its card opens automatically with its fleet number, which is painted on
     the vehicle. Streetcar positions are ~10 s old GPS, nudged forward by speed; expect ~10–20 m when stopped and
     ~20–50 m when moving.</p>
@@ -506,10 +512,18 @@ function render(animate) {
         <path d="M-4,-4 L4,4 M4,-4 L-4,4" stroke="#8a9a94" stroke-width="2.2" stroke-linecap="round"/>
         <text class="bliplbl buslbl"></text></g>`;
     } else {
-      const arrow = v.heading == null ? "" : `<path class="dir" d="M0,-22 L6.5,-12 L-6.5,-12 Z" fill="${colorOf(v)}"/>`;
-      blips += `<g class="blip ${v.approaching === false ? "away" : ""}" ${it.attr} role="button" aria-label="${esc(labelOf(v))} details" ${at}>
+      // coming toward you: solid dot with a glow · moving away: hollow ring, outlined arrow, grey label
+      const c = colorOf(v), away = v.approaching === false;
+      const arrow = v.heading == null ? "" : away
+        ? `<path class="dir" d="M0,-21 L5.5,-12.5 L-5.5,-12.5 Z" fill="none" stroke="${c}" stroke-width="1.8" stroke-linejoin="round"/>`
+        : `<path class="dir" d="M0,-22 L6.5,-12 L-6.5,-12 Z" fill="${c}"/>`;
+      const dot = away
+        ? `<circle r="7.5" fill="#06110d" stroke="${c}" stroke-width="3.2"/>`
+        : `${v.approaching ? `<circle class="halo" r="15" fill="${c}"/>` : ""}<circle r="9.5" fill="${c}" stroke="#06110d" stroke-width="2.4"/>`;
+      const how = away ? "moving away" : v.approaching ? "coming toward you" : "direction unknown";
+      blips += `<g class="blip ${away ? "away" : ""}" ${it.attr} role="button" aria-label="${esc(labelOf(v))}, ${how}: details" ${at}>
         <circle r="28" fill="transparent"/>${ring}
-        <g class="vis">${arrow}<circle r="9.5" fill="${colorOf(v)}" stroke="#06110d" stroke-width="2.4"/></g>
+        <g class="vis">${arrow}${dot}</g>
         <text class="bliplbl"></text></g>`;
     }
   }
@@ -638,9 +652,13 @@ function busSheet(v) {
   sh.hidden = false;
 }
 
+const LEGEND = `<span class="lg"><i class="on"></i><b>coming</b><i class="off"></i><b>moving away</b></span>`;
 function setHint() {
-  $("#hint").textContent = !last ? "" : !last.top.length ? "Nothing found nearby"
-    : compassWaiting() ? "Tap anywhere to turn on the compass" : tapped() ? "" : "Tap a dot for details";
+  const h = $("#hint");
+  if (!last) h.textContent = "";
+  else if (!last.top.length) h.textContent = "Nothing found nearby";
+  else if (compassWaiting()) h.textContent = "Tap anywhere to turn on the compass";
+  else h.innerHTML = LEGEND + (tapped() ? "" : "· tap a dot for details");
 }
 
 // ---- compass: turn the radar so up is the way you're facing ----------------

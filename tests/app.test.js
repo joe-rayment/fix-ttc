@@ -63,6 +63,29 @@ for (const name of Object.keys(scenarios)) {
   });
 }
 
+test("moving away is drawn hollow; coming toward you is solid", async () => {
+  for (const name of Object.keys(scenarios)) {
+    const t = await open(name);
+    const r = await t.page.evaluate(() => last.top.map((v, i) => {
+      const g = document.querySelector(`.blip[data-i="${i}"]`), dots = [...g.querySelectorAll(".vis circle")];
+      const main = dots[dots.length - 1];
+      return { approaching: v.approaching, away: g.classList.contains("away"), fill: main.getAttribute("fill"),
+        halo: !!g.querySelector(".halo"), label: g.getAttribute("aria-label") };
+    }));
+    for (const b of r) {
+      if (b.approaching === false) {
+        assert.ok(b.away && b.fill === "#06110d" && !b.halo, `away vehicle not hollow: ${JSON.stringify(b)}`);
+        assert.match(b.label, /moving away/);
+      } else {
+        assert.ok(!b.away && b.fill !== "#06110d", `vehicle not solid: ${JSON.stringify(b)}`);
+        assert.equal(b.halo, b.approaching === true);
+      }
+    }
+    assert.match(await t.page.textContent("#hint"), /coming.*moving away/);
+    await done(t);
+  }
+});
+
 test("launch coordinates are removed from the address after use", async () => {
   const t = await open("king-spadina", {}, at("king-spadina", ""));
   assert.equal(new URL(t.page.url()).search, "");
