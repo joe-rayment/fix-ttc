@@ -61,7 +61,7 @@ final class Shell: NSObject, CLLocationManagerDelegate, WKNavigationDelegate, WK
         loadPage()
 
         location.delegate = self
-        location.desiredAccuracy = kCLLocationAccuracyBest
+        location.desiredAccuracy = kCLLocationAccuracyBestForNavigation // the most accurate iOS offers; the app is only open for seconds
         location.distanceFilter = kCLDistanceFilterNone // keep fixes coming while you stand still: the first one after opening is often rough
         location.headingFilter = 1
         location.requestWhenInUseAuthorization()

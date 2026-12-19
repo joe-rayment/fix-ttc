@@ -65,6 +65,7 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 .sheet-open #hint{opacity:0}
 
 .ring{fill:none;stroke:var(--sonar-dim);stroke-width:1}
+.ring.zero{stroke:var(--sonar);stroke-opacity:.55;stroke-width:1.2}
 .axis{stroke:var(--sonar-dim);stroke-width:.75;opacity:.55}
 .ringlbl{fill:var(--sonar);opacity:.7;font:600 11px -apple-system,system-ui,sans-serif;paint-order:stroke;stroke:#0a1d16;stroke-width:3px}
 .north{fill:var(--sonar);font:800 13px -apple-system,system-ui,sans-serif}
@@ -155,9 +156,13 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
   <p>A dashed amber ring and ↩&#xFE0E; mark a short turn: TTC has put that car on a trip that ends partway along the route.
     If it turns back before your stop it's drawn hollow. Short turns ordered on the spot show up as soon as dispatch
     reassigns the car, often only a few stops ahead, so ping again before you commit.</p>
-  <p>Distance is measured from the edge of the PING button: a vehicle touching the button is right beside you, and
-    each ring is that far from you. Every label also says how far. If your phone's location is rough, a dashed amber
-    circle shows how far off you (and so everything else) could be.</p>
+  <p>The ring round the PING button is you: 0 m. Every other ring's label is exactly how far away anything on that
+    ring is, and every marker says its distance too. The picture is to scale unless the five nearest are too far
+    apart to show that way; then it tightens with distance (the outer rings bunch up) and the labels stay true.
+    A marker whose direction is hidden under an open card moves round its own ring, never off it.</p>
+  <p>Where you are comes from GPS only. A ping waits up to 5 s for a fix good to ±20 m, and the top line shows what
+    it got (“you ±5 m”). Without one it says “rough location” and draws a dashed amber circle: you, and so everything
+    else, could be that far off. After a ping the radar follows your phone as the fix sharpens or you walk.</p>
   <p>Verify: ping when a vehicle is at your stop. Its card opens automatically with its fleet number, which is painted on
     the vehicle. Streetcar positions are ~10 s old GPS, nudged forward by speed; expect ~10–20 m when stopped and
     ~20–50 m when moving.</p>
@@ -195,16 +200,14 @@ const $ = s => document.querySelector(s);
 const arr = x => x == null ? [] : Array.isArray(x) ? x : [x];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const rad = Math.PI / 180;
-function meters(a, b) {
-  const dLat = (b.lat - a.lat) * rad, dLon = (b.lon - a.lon) * rad;
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
-  return 2 * 6371000 * Math.asin(Math.sqrt(h));
-}
-function bearing(a, b) {
-  const y = Math.sin((b.lon - a.lon) * rad) * Math.cos(b.lat * rad);
-  const x = Math.cos(a.lat * rad) * Math.sin(b.lat * rad) - Math.sin(a.lat * rad) * Math.cos(b.lat * rad) * Math.cos((b.lon - a.lon) * rad);
-  return (Math.atan2(y, x) / rad + 360) % 360;
-}
+// Distances and bearings use the real shape of the Earth (WGS84 ellipsoid, the one GPS reports on): metres per
+// degree at this latitude. A round-Earth formula reads 0.3% short east–west in Toronto. Over the few km this
+// app covers, treating the ground as flat between two points is good to centimetres.
+const mPerLat = lat => 111132.92 - 559.82 * Math.cos(2 * lat * rad) + 1.175 * Math.cos(4 * lat * rad);
+const mPerLon = lat => 111412.84 * Math.cos(lat * rad) - 93.5 * Math.cos(3 * lat * rad) + 0.118 * Math.cos(5 * lat * rad);
+const offsetM = (a, b) => { const lat = (a.lat + b.lat) / 2; return [(b.lon - a.lon) * mPerLon(lat), (b.lat - a.lat) * mPerLat(lat)]; }; // metres east, north, from a to b
+function meters(a, b) { const [x, y] = offsetM(a, b); return Math.hypot(x, y); }
+function bearing(a, b) { const [x, y] = offsetM(a, b); return (Math.atan2(x, y) / rad + 360) % 360; }
 const angDiff = (a, b) => { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; };
 const compass = d => ["N","NE","E","SE","S","SW","W","NW"][Math.round(d / 45) % 8];
 const fmtDist = m => m < 10 ? "<10 m" : m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km`;
@@ -246,11 +249,14 @@ function store(key, ttl, fn) {
 // the latest, shows how uncertain it is, and pings again by itself if a much better fix arrives just afterwards.
 // Inside the iPhone app (ios/) the app feeds the same fixes in, so there are no web prompts.
 const NATIVE = !!window.RAIL_NATIVE;
-const GOOD_ACC = 20;     // m: sharp enough to use at once
-const SETTLE_MS = 4000;  // how long a new watch is given to sharpen before a ping uses what it has…
-const QUIET_MS = 1500;   // …or less, once fixes stop coming (a laptop gives one Wi-Fi fix and that's it)
+// Only GPS is good enough to say which vehicle is the one in front of you. A phone outdoors reports about ±5 m
+// (±10–20 m between tall buildings); its first answer is often a Wi-Fi/cell guess of ±35 m to ±1 km.
+const GPS_ACC = 20;      // m: GPS-grade. Anything rougher is not used without saying so
+const SETTLE_MS = 5000;  // how long a ping waits for GPS before it draws from a rougher fix, flagged
+const QUIET_MS = 1500;   // a computer has no GPS: once its one Wi-Fi fix is in and nothing more comes, go with it
 const ROUGH_ACC = 500;   // m: this rough on a phone usually means Precise Location is switched off
-const fmtAcc = a => a >= 1000 ? `${(a / 1000).toFixed(a < 10000 ? 1 : 0)} km` : `${Math.round(a)} m`;
+const HAS_GPS = NATIVE || matchMedia("(pointer: coarse)").matches; // phones and tablets
+const fmtAcc = a => a >= 1000 ? `${(a / 1000).toFixed(a < 10000 ? 1 : 0)} km` : `${Math.max(1, Math.round(a))} m`;
 let fix = null;          // latest { lat, lon, acc, t, seen, aged (was already old when delivered), old (from before the watch restarted) }
 let fixDenied = false, watchId = null, watchSince = Date.now(), watchIdle = 0, pinged = null;
 const fixWaiters = [];
@@ -258,7 +264,10 @@ const wakeFix = () => fixWaiters.splice(0).forEach(f => f());
 function onFix(lat, lon, acc, t) {
   if (!isFinite(lat) || !isFinite(lon)) return;
   const now = Date.now(); t = t > 0 && Math.abs(now - t) < 3600e3 ? Math.min(now, t) : now;
-  fix = { lat, lon, acc: acc > 0 ? acc : 0, t, seen: now, aged: now - t > 10000, old: false }; fixDenied = false;
+  acc = acc > 0 ? acc : 0; fixDenied = false;
+  // Fixes wobble. A rougher reading of the spot we already hold a sharper, fresh one for is not an improvement.
+  if (fix && !fix.old && !fix.aged && now - fix.t < 4000 && acc > fix.acc * 1.5 + 3 && meters(fix, { lat, lon }) < acc) fix.seen = now;
+  else fix = { lat, lon, acc, t, seen: now, aged: now - t > 10000, old: false };
   wakeFix(); refine(); showWhere();
 }
 function watchStart() {
@@ -281,22 +290,36 @@ async function locate() {
   watchStart();
   for (const t0 = Date.now(); ;) {
     const now = Date.now(), cur = fix && !fix.old, up = now - watchSince;
-    if (cur && ((fix.acc <= GOOD_ACC && !fix.aged) || up >= SETTLE_MS || (up >= QUIET_MS + 500 && now - fix.seen >= QUIET_MS)))
-      return { lat: fix.lat, lon: fix.lon, acc: fix.acc, live: true };
+    if (cur && ((fix.acc <= GPS_ACC && !fix.aged) || up >= SETTLE_MS || (!HAS_GPS && up >= QUIET_MS + 500 && now - fix.seen >= QUIET_MS)))
+      return { lat: fix.lat, lon: fix.lon, acc: fix.acc, live: true, t: fix.t };
     if (fixDenied) throw new Error(NATIVE
       ? "Location is off for Rail Sonar. Settings → Apps → Rail Sonar → Location → While Using the App."
       : "Location is off for this app. Settings → Privacy & Security → Location Services → Safari Websites → While Using.");
     if (now - t0 >= (fix ? 8000 : 12000)) {
       if (!fix) throw new Error("Couldn't get your location. Tap to try again.");
-      return { lat: fix.lat, lon: fix.lon, acc: fix.acc, live: true, staleMin: Math.max(1, Math.round((now - fix.t) / 60000)) };
+      return { lat: fix.lat, lon: fix.lon, acc: fix.acc, live: true, t: fix.t, staleMin: Math.max(1, Math.round((now - fix.t) / 60000)) };
     }
-    if (busy) $("#status").textContent = cur ? `Sharpening your location… ±${fmtAcc(fix.acc)}` : "Finding you…";
+    if (busy) $("#status").textContent = !cur ? "Finding you…" : HAS_GPS ? `Waiting for GPS… ±${fmtAcc(fix.acc)} so far` : `Finding you… ±${fmtAcc(fix.acc)}`;
     await new Promise(r => { fixWaiters.push(r); setTimeout(r, 300); });
   }
 }
-function refine() { // the radar was drawn from a rough fix and a much sharper one has just come in somewhere else: redo it
-  if (!pinged || busy || !fix || fix.old || Date.now() - pinged.t > 30000) return;
-  if (fix.acc <= GOOD_ACC * 1.5 && pinged.acc > fix.acc * 2 && meters(pinged, fix) > 25) ping();
+// Every fix that comes in after a ping: keep the radar on where the phone now says you are.
+let recentred = 0, refineT = 0;
+function refine() {
+  clearTimeout(refineT);
+  if (!last || !pinged || busy || !fix || fix.old || fix.aged || !last.pos.live) return;
+  // The ping went ahead on a rough fix and GPS has now put you somewhere else: redo it (other stops and vehicles may be nearest).
+  if (Date.now() - pinged.t < 90000 && fix.acc <= GPS_ACC * 1.5 && pinged.acc > fix.acc * 2 && meters(pinged, fix) > 25) return void ping();
+  // Otherwise re-centre in place on a fix that's as sharp or sharper, or once you have clearly moved.
+  const p = last.pos, moved = meters(p, fix);
+  if (!((fix.acc <= p.acc * 1.25 + 2 && (moved >= 2 || p.acc - fix.acc >= 2)) || moved > p.acc + fix.acc)) return;
+  const wait = 800 - (Date.now() - recentred);
+  if (wait > 0) { refineT = setTimeout(refine, wait); return; }
+  recentred = Date.now();
+  const pos = { lat: fix.lat, lon: fix.lon, acc: fix.acc, live: true, t: fix.t };
+  for (const v of [...last.top, ...last.ctx, ...last.close]) v.d = meters(pos, v);
+  last.pos = pos; last.top.sort((a, b) => a.d - b.d); last.close.sort((a, b) => a.d - b.d);
+  renderSheet(); render(false); showStatus(); showWhere();
 }
 window.railNative = {
   position(lat, lon, acc, t) { onFix(lat, lon, acc, t); },
@@ -323,10 +346,12 @@ async function liveAllowed() { // true only if asking for live location would no
 }
 async function getPosition() {
   if (NATIVE || !launch) return locate();
-  const age = Date.now() - launch.t;
-  if (launch.fixed || age < LAUNCH_FRESH_MS) return { lat: launch.lat, lon: launch.lon, acc: 0 };
+  if (launch.fixed) return { lat: launch.lat, lon: launch.lon, acc: 0 };
+  // A link's position comes with no accuracy (a Shortcut can hand over a Wi-Fi-grade one), so the phone's own GPS
+  // is used whenever asking for it shows no prompt.
   if (await liveAllowed()) { try { return await locate(); } catch {} }
-  return { lat: launch.lat, lon: launch.lon, acc: 0, staleMin: Math.max(1, Math.round(age / 60000)) };
+  const age = Date.now() - launch.t;
+  return { lat: launch.lat, lon: launch.lon, acc: 0, ...(age < LAUNCH_FRESH_MS ? {} : { staleMin: Math.max(1, Math.round(age / 60000)) }) };
 }
 const PRECISE = NATIVE ? "That's very rough: check Settings → Apps → Rail Sonar → Location → Precise Location is on."
   : "That's very rough. On an iPhone, check Settings → Privacy & Security → Location Services → Safari Websites → Precise Location is on.";
@@ -335,7 +360,7 @@ function showWhere() {
   const el = $("#where"); if (!el) return;
   const p = last && last.pos;
   if (!p) { el.textContent = ""; return; }
-  const src = p.live ? (NATIVE ? "the app's GPS" : "your browser's location") : "the launch link";
+  const src = p.live ? (NATIVE ? "the app's GPS" : "your browser's location") : "the launch link (accuracy unknown)";
   let more = "";
   if (p.live && fix && !fix.old && (meters(p, fix) > 15 || Math.abs(fix.acc - p.acc) > 10))
     more = ` Your phone now says ±${fmtAcc(fix.acc)}, ${fmtAcc(meters(p, fix))} from there: ping to update.`;
@@ -411,7 +436,7 @@ function deadReckon(v, age) {
   const p = { lat: +v.lat, lon: +v.lon }, sp = +v.speedKmHr / 3.6, h = +v.heading;
   if (sp > 0.8 && h >= 0 && age > 0 && age <= 60) {
     const d = Math.min(0.6 * sp * age, 150);
-    p.lat += d * Math.cos(h * rad) / 110540; p.lon += d * Math.sin(h * rad) / (111320 * Math.cos(p.lat * rad));
+    p.lat += d * Math.cos(h * rad) / mPerLat(p.lat); p.lon += d * Math.sin(h * rad) / mPerLon(p.lat);
   }
   return p;
 }
@@ -575,13 +600,19 @@ function geom() {
 // from the centre, anything nearby would land under the button and have to be pushed out to the rim, where the
 // rings read hundreds of metres, even a kilometre when zoomed out.)
 const R0 = BTN_CLEAR + 12;
-const offsetM = (pos, v) => [(v.lon - pos.lon) * 111320 * Math.cos(pos.lat * rad), (v.lat - pos.lat) * 110540]; // metres east, north
-function project(pos, v, s) {
+// One rule turns a distance into a radius on screen, for rings and vehicles alike: R0 + S·d^p. p = 1 is true to
+// scale; p < 1 tightens it with distance (used only when the nearest vehicles are spread too far apart to tell
+// apart otherwise). Because rings follow the same rule, a ring's label is exactly how far away anything on it is.
+const radiusOf = (sc, d) => R0 + sc.S * Math.pow(d, sc.p);
+function project(pos, v, sc) {
   const [dx, dy] = offsetM(pos, v), d = Math.hypot(dx, dy);
   if (d < 0.5) return [0, R0]; // on top of you: no bearing to speak of
-  const r = R0 + d * s;
+  const r = radiusOf(sc, d);
   return [dx / d * r, -dy / d * r];
 }
+// ring labels are exact, never rounded: 1250 → "1.25 km"
+const ringText = m => m < 1000 ? `${m} m` : `${m / 1000} km`;
+const RING_M = [25, 50, 100, 150, 200, 250, 300, 400, 500, 750, 1000, 1500, 2000, 2500, 3000, 4000, 5000, 7500, 10000, 15000, 20000, 30000, 50000];
 
 // The radar is built once per ping/tap by render(); place() then positions everything for the current
 // heading, so turning the phone only moves existing elements (taps keep working mid-turn).
@@ -606,38 +637,52 @@ function render(animate) {
     const step = Math.min(G.w, G.h) / 5;
     for (let r = step; r < G.diag; r += step) g += `<circle class="ring" r="${r.toFixed(1)}"/>`;
     svg.innerHTML = g + `<g id="rot">${rot}</g>` + north;
-    view = { G, items: [] }; place(); return;
+    view = { G, items: [], rings: [] }; place(); return;
   }
 
   const { pos, top, ctx } = last;
-  // scale: fit all 5 nearest on screen, never zoom in past ~150 m to the nearest edge. North-up fits the
-  // screen's rectangle; turning with the phone fits a circle, since any of them can swing to the side.
-  // (Anything that still spills off, like a close replacement bus, is pinned to the edge with its distance.)
-  // s = px per metre beyond the button's rim.
+  // Scale: fit all 5 nearest on screen, never zoom in past ~150 m to the nearest edge. North-up fits the screen's
+  // rectangle; turning with the phone fits a circle, since any of them can swing to the side.
   const span = Math.max(24, Math.min(G.hw, G.hTop, G.hBot) - R0), R = Math.max(R0 + 24, Math.min(G.w / 2 - 24, G.hTop, G.hBot));
-  let s = span / 150;
-  for (const v of top) {
+  const open = G.hw; // a ring up to this size always shows somewhere: at least straight left and right of the button
+  const far = top.map(v => { // [metres away, px of screen toward it]
     const [mx, my] = offsetM(pos, v), d = Math.hypot(mx, my);
-    if (d < 0.5) continue;
-    if (headingMode()) { s = Math.min(s, (R - R0) / d); continue; }
+    if (d < 0.5) return null;
+    if (headingMode()) return [d, Math.min(R, open)];
     const ux = Math.abs(mx) / d, uy = Math.abs(my) / d, yl = my > 0 ? G.hTop : G.hBot; // room toward it: sideways, and up or down
-    if (ux > 1e-3 && G.hw / ux > R0 + 12) s = Math.min(s, (G.hw / ux - R0) / d);
-    if (uy > 1e-3 && yl / uy > R0 + 12) s = Math.min(s, (yl / uy - R0) / d);
+    const room = Math.min(ux > 1e-3 ? G.hw / ux : Infinity, uy > 1e-3 ? yl / uy : Infinity);
+    return [d, room > R0 + 12 ? room : open]; // no room that way (an open card): it will sit elsewhere on its ring
+  }).filter(Boolean);
+  const fitS = p => far.reduce((S, [d, room]) => Math.min(S, (room - R0) / Math.pow(d, p)), span / Math.pow(150, p));
+  // True to scale unless that would press a vehicle 40 m or more away against the "0 m" ring.
+  const sc = { p: 1, S: fitS(1) };
+  for (const q of [0.85, 0.7, 0.6, 0.5]) {
+    if (!far.some(([d]) => d >= 40 && radiusOf(sc, d) - R0 < 12)) break;
+    sc.p = q; sc.S = fitS(q);
   }
-  const step = NICE.find(n => n * s >= 30) || NICE[NICE.length - 1]; // rings at least 30 px apart
-  for (let k = 1; R0 + k * step * s < G.diag; k++) {
-    const r = R0 + k * step * s;
-    g += `<circle class="ring" r="${r.toFixed(1)}"/>`;
-    if (r < G.hTop - 14) g += `<text class="ringlbl" x="5" y="${(-r - 5).toFixed(1)}">${fmtDist(k * step)}</text>`;
+  // Rings: the button's own ring is 0 m (you); the rest are at round distances, at least 30 px apart.
+  const marks = [0];
+  if (sc.p === 1) {
+    const step = NICE.find(n => n * sc.S >= 30) || NICE[NICE.length - 1];
+    for (let k = 1; radiusOf(sc, k * step) < G.diag; k++) marks.push(k * step);
+  } else {
+    let prev = R0;
+    for (const m of RING_M) { const r = radiusOf(sc, m); if (r >= G.diag) break; if (r - prev >= 30) { marks.push(m); prev = r; } }
+  }
+  for (const m of marks) {
+    const r = m ? radiusOf(sc, m) : R0;
+    g += `<circle class="ring${m ? "" : " zero"}" r="${r.toFixed(1)}" data-m="${m}"/>`;
+    // labelled where the ring's top is on screen, or (short screens) where its sides have room for one
+    if (r < Math.max(G.hTop - 14, G.hw - 30)) g += `<text class="ringlbl" x="5" y="${(-r - 5).toFixed(1)}" data-m="${m}" data-r="${r.toFixed(1)}">${ringText(m)}</text>`;
   }
   // your own position is only known to within this: everything on the radar could be off by as much
-  if (pos.acc >= 25) {
-    const r = R0 + pos.acc * s;
+  if (pos.acc > GPS_ACC) {
+    const r = radiusOf(sc, pos.acc);
     g += `<circle class="acc" r="${r.toFixed(1)}"/>` + (r + 16 < G.hBot ? `<text class="acclbl" text-anchor="middle" y="${(r + 13).toFixed(1)}">you: ±${fmtAcc(pos.acc)}</text>` : "");
   }
 
   for (const v of ctx) {
-    const [x, y] = project(pos, v, s);
+    const [x, y] = project(pos, v, sc);
     if (Math.hypot(x, y) > G.diag) continue;
     rot += `<circle class="ctx" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="${colorOf(v)}"/>`;
   }
@@ -646,7 +691,7 @@ function render(animate) {
   const items = [...top.map((v, i) => ({ v, attr: `data-i="${i}"` })), ...last.close.map((v, i) => ({ v, attr: `data-b="${i}"` }))];
   let blips = "";
   items.forEach((it, n) => {
-    it.n = n; [it.x0, it.y0] = project(pos, it.v, s);
+    it.n = n; [it.x0, it.y0] = project(pos, it.v, sc);
     it.base = it.v.kind === "bus" ? "bus" : labelOf(it.v); it.dist = (it.v.kind === "train" ? "~" : "") + fmtDist(it.v.d);
     it.lw = it.base.length * 8.8 + (it.v.turn ? 14 : it.v.noTrip ? 8 : 0) + 5 + it.dist.length * 6.2; // label width, roughly
   });
@@ -683,7 +728,7 @@ function render(animate) {
   for (const it of items) {
     it.el = svg.querySelector(`[data-n="${it.n}"]`); it.dir = it.el.querySelector(".dir"); it.txt = it.el.querySelector("text");
   }
-  view = { G, items, s };
+  view = { G, items, sc, rings: [...svg.querySelectorAll(".ringlbl")].map(el => ({ el, r: +el.dataset.r, w: el.textContent.length * 6.4 + 4, deg: 0 })) };
   place();
   if (reveal) sweepReveal(svg, items);
 }
@@ -763,16 +808,23 @@ function place() {
   updateDirections();
   if (!items.length) return;
 
+  // A marker's distance from the button is never changed: that is what the ring labels are read against. If its
+  // true direction is off-screen or under an open card, it slides round its own ring to the nearest spot that shows.
+  const xl = G.w / 2 - 18, yt = G.hTop + 4, shows = (r, a) => Math.abs(r * Math.cos(a)) <= xl && r * Math.sin(a) <= G.yb && r * Math.sin(a) >= -yt;
+  const slide = (r, a) => {
+    if (!shows(r, a)) for (let k = 1; k < 158; k++) {
+      if (shows(r, a + k * 0.02)) return a + k * 0.02;
+      if (shows(r, a - k * 0.02)) return a - k * 0.02;
+    }
+    return a;
+  };
   items.forEach(it => {
-    [it.x, it.y] = turnXY(it.x0, it.y0);
-    const k = fit(it.x, it.y, G.w / 2 - 18, G.hTop + 4, G.yb);
-    it.edge = k < 0.999; it.x *= k; it.y *= k; it.h = Math.hypot(it.x, it.y); it.rim = false;
+    const [x, y] = turnXY(it.x0, it.y0), r = Math.hypot(x, y), a = Math.atan2(y, x);
+    it.r = it.h = r; it.a = slide(r, a); it.edge = it.a !== a; it.x = r * Math.cos(it.a); it.y = r * Math.sin(it.a); it.rim = false;
   });
-  // Markers that would touch each other around the button's rim (vehicles right beside you, or ones squeezed in
-  // because a card leaves little room) are spread along it, each keeping its own distance from the rim.
-  // An open card can hide the rim's bottom arc.
+  // Markers that would touch each other around the button (vehicles right beside you, or ones squeezed in because
+  // a card leaves little room) are spread round it, each keeping its own distance. An open card can hide the bottom arc.
   const near = items.filter(it => it.h < R0 + 22), GAP = 0.5;
-  near.forEach(it => { it.a = it.h < 1 ? Math.PI / 2 : Math.atan2(it.y, it.x); it.r = Math.max(it.h, R0); });
   const low = G.yb / Math.max(R0, ...near.map(it => it.r)); // sine of the lowest angle they may sit at
   if (low >= 1) {
     for (let pass = 0; pass < 30 && near.length > 1; pass++) {
@@ -795,7 +847,7 @@ function place() {
     }
     near.forEach(it => { it.a = a0 + it.u; });
   }
-  near.forEach(it => { it.x = it.r * Math.cos(it.a); it.y = it.r * Math.sin(it.a); it.rim = true; });
+  near.forEach(it => { it.a = slide(it.r, it.a); it.x = it.r * Math.cos(it.a); it.y = it.r * Math.sin(it.a); it.rim = true; });
   // labels go right, except on the left of the button's rim or against the right edge; bunched ones are stacked
   const boxes = [];
   items.forEach(it => {
@@ -810,8 +862,27 @@ function place() {
     if (it.dir) it.dir.setAttribute("transform", `rotate(${(it.v.heading - H).toFixed(1)})`);
     it.txt.setAttribute("x", it.left ? -14 : 14); it.txt.setAttribute("text-anchor", it.left ? "end" : "start"); it.txt.setAttribute("y", it.ly);
   }
+  // Ring labels sit straight up from the button, unless a marker or its label is there (the streetcar you're
+  // facing usually is): then a little way round the same ring, so the label still reads on its own ring.
+  const taken = boxes.map(b => ({ x0: b.x0 - 2, x1: b.x1 + 2, y0: b.y - 11, y1: b.y + 3 }))
+    .concat(items.map(it => ({ x0: it.x - 13, x1: it.x + 13, y0: it.y - 13, y1: it.y + 13 })));
+  for (const rg of view.rings) {
+    let at = null, fallback = null;
+    for (const deg of [rg.deg, 0, 16, -16, 32, -32, 48, -48, 64, -64, 80, -80, 100, -100, 120, -120, 140, -140, 160, -160, 180]) {
+      const a = (deg - 90) * rad, x = rg.r * Math.cos(a) + 5, y = rg.r * Math.sin(a) - 5;
+      const b = { x0: x - 2, x1: x + rg.w, y0: y - 11, y1: y + 3 };
+      if (b.x0 < 4 - G.w / 2 || b.x1 > G.w / 2 - 4 || b.y0 < -G.hTop - 3 || b.y1 > G.yb + 6) continue;
+      fallback = fallback || { deg, x, y, b };
+      if (taken.some(t => b.x0 < t.x1 && b.x1 > t.x0 && b.y0 < t.y1 && b.y1 > t.y0)) continue;
+      at = { deg, x, y, b }; break;
+    }
+    if (!at && rg.r < R0 + 1) at = fallback; // "0 m" is always shown, even if something has to overlap it
+    rg.el.style.display = at ? "" : "none";
+    if (at) { rg.deg = at.deg; rg.el.setAttribute("x", at.x.toFixed(1)); rg.el.setAttribute("y", at.y.toFixed(1)); taken.push(at.b); }
+  }
 }
 
+function setHTML(el, html) { if (el._html !== html) { el._html = html; el.innerHTML = html; } }
 function renderSheet() {
   const sh = $("#sheet");
   document.body.classList.toggle("sheet-open", !!sel);
@@ -837,11 +908,11 @@ function renderSheet() {
     car <b>${esc(v.id)}</b>${v.here ? " · the number on the one in front of you should match" : ""}</div>` : "";
   const tripNote = v.noTrip ? `<div class="sh-note">TTC's feed has this car on no trip, so no destination or arrival time. It may be out of service, or just not signed in.</div>` : "";
   const turnNote = turn ? `<div class="sh-turn">${turn.beforeYou ? "" : `↩\uFE0E Turns back at ${esc(turn.at)}. `}Doesn't go on to ${esc(turn.usual || "the end of the line")}.</div>` : "";
-  sh.innerHTML = `<div class="sh-head">${badge}
+  setHTML(sh, `<div class="sh-head">${badge}
       <div class="sh-title">${esc(v.routeName || "")}${dir ? ` · ${esc(dir)}` : ""}${v.dest ? `<span class="to">→ ${esc(v.dest)}</span>` : ""}</div>
       <button class="x" type="button" data-close aria-label="Close">×</button></div>
     ${verify}<div class="sh-big ${cls}">${big}</div>${turnNote}${tripNote}
-    <div class="sh-meta">${meta.join(" · ")}</div>${directionsHTML(v, stopName)}`;
+    <div class="sh-meta">${meta.join(" · ")}</div>${directionsHTML(v, stopName)}`);
   sh.hidden = false;
   updateDirections();
 }
@@ -874,13 +945,13 @@ const gpsText = v => `GPS ${v.age < 90 ? v.age + " s" : Math.round(v.age / 60) +
 function busSheet(v) {
   const sh = $("#sheet"), brg = bearing(last.pos, v);
   const dir = v.dirName ? ` · ${esc(v.dirName)}bound` : "";
-  sh.innerHTML = `<div class="sh-head"><span class="badge" style="background:#33413c;color:#cfd8d4">${esc(v.route)}</span>
+  setHTML(sh, `<div class="sh-head"><span class="badge" style="background:#33413c;color:#cfd8d4">${esc(v.route)}</span>
       <div class="sh-title">${esc(v.routeName || "Route " + v.route)}${dir}${v.dest ? `<span class="to">→ ${esc(v.dest)}</span>` : ""}</div>
       <button class="x" type="button" data-close aria-label="Close">×</button></div>
     <div class="sh-id"><span class="chip warn">✕ Replacement bus</span> bus <b>${esc(v.id)}</b></div>
     <div class="sh-big busbig">Not a streetcar</div>
     <div class="sh-meta">${fmtDist(v.d)} ${compass(brg)} of you · ${gpsText(v)}</div>
-    <div class="sh-meta" style="margin-top:6px">TTC is running this bus under streetcar route ${esc(v.route)}. It never counts toward the 5 nearest.</div>`;
+    <div class="sh-meta" style="margin-top:6px">TTC is running this bus under streetcar route ${esc(v.route)}. It never counts toward the 5 nearest.</div>`);
   sh.hidden = false;
 }
 
@@ -953,6 +1024,16 @@ function updateCompassUI() {
 }
 
 // ---- ping -----------------------------------------------------------------
+function showStatus() { // when the ping was made, how well the phone knows where you are, what was left out
+  const m = last.meta, pos = last.pos, notes = [m.time];
+  if (pos.live && pos.acc <= GPS_ACC) notes.push(`you ±${fmtAcc(pos.acc)}`);
+  if (m.busesNear) notes.push(`ignored ${m.busesNear} replacement bus${m.busesNear > 1 ? "es" : ""}`);
+  if (m.scDown) notes.push(`<span class="warn">streetcar feed down</span>`);
+  if (m.trDown) notes.push(`<span class="warn">train feed down</span>`);
+  if (pos.acc > GPS_ACC) notes.push(`<span class="warn">rough location: you ±${fmtAcc(pos.acc)}${pos.acc >= ROUGH_ACC ? ". Is Precise Location off? See ⓘ" : ""}</span>`);
+  if (pos.staleMin) notes.push(`<span class="warn">your location is ${pos.staleMin} min old${NATIVE ? "" : ", relaunch to refresh"}</span>`);
+  $("#status").innerHTML = notes.join(" · ");
+}
 async function ping() {
   if (busy) return; busy = true; lastPing = Date.now();
   const t0 = Date.now();
@@ -980,7 +1061,7 @@ async function ping() {
     const wait = MIN_SCAN_MS - (Date.now() - t0); if (wait > 0) await sleep(wait);
     const prev = sel && keyOf(sel);
     last = { pos, top, ctx: all.slice(SHOW), close };
-    pinged = pos.live ? { lat: pos.lat, lon: pos.lon, acc: pos.acc, t: Date.now() } : null;
+    pinged = pos.live ? { lat: pos.lat, lon: pos.lon, acc: pos.acc, t: Date.now() } : null; recentred = Date.now();
     sel = prev ? [...top, ...close].find(v => keyOf(v) === prev) || null : null;
     // something right next to you (the vehicle at your stop?) → open its card so you can check its number
     const here = [...top, ...close].filter(v => v.kind !== "train" && v.d <= HERE_M + Math.min(pos.acc || 0, 40)).sort((a, b) => a.d - b.d)[0];
@@ -989,14 +1070,9 @@ async function ping() {
     renderSheet(); render(true); setHint();
     sweepEnd(reveal ? SWEEP_MS + 40 : 0);
 
-    const notes = [new Date().toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit", timeZone: "America/Toronto" })];
-    if (busesNear) notes.push(`ignored ${busesNear} replacement bus${busesNear > 1 ? "es" : ""}`);
-    if (sc.status === "rejected") notes.push(`<span class="warn">streetcar feed down</span>`);
-    if (tr.status === "rejected") notes.push(`<span class="warn">train feed down</span>`);
-    if (pos.acc > 40) notes.push(`<span class="warn">your location is only good to ±${fmtAcc(pos.acc)}${pos.acc >= ROUGH_ACC ? ": is Precise Location off? See ⓘ" : ""}</span>`);
-    if (pos.staleMin) notes.push(`<span class="warn">your location is ${pos.staleMin} min old${NATIVE ? "" : ", relaunch to refresh"}</span>`);
-    $("#status").innerHTML = notes.join(" · ");
-    showWhere();
+    last.meta = { time: new Date().toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit", timeZone: "America/Toronto" }),
+      busesNear, scDown: sc.status === "rejected", trDown: tr.status === "rejected" };
+    showStatus(); showWhere();
   } catch (e) {
     document.body.classList.remove("scanning"); sweepEnd(0);
     $("#status").innerHTML = `<span class="warn">${esc(e.message)}</span>`;

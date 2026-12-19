@@ -53,8 +53,8 @@ async function record(page, store) {
 
 // A phone with optional iOS-style compass permission and/or the iPhone app bridge.
 // fixes: what the phone's location watch reports, as [msAfterAsked, lat, lon, accuracyM, ageMs?] (omit = any ask counts as a prompt)
-async function phone(browser, { ios = false, native = false, device = "iPhone 13", reducedMotion = "no-preference", fixes = null } = {}) {
-  const ctx = await browser.newContext({ ...devices[device], reducedMotion });
+async function phone(browser, { ios = false, native = false, device = "iPhone 13", reducedMotion = "no-preference", fixes = null, viewport = null } = {}) {
+  const ctx = await browser.newContext({ ...devices[device], reducedMotion, ...(viewport ? { viewport } : {}) });
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));

@@ -15,8 +15,12 @@ Static page, no server, no API keys. Both feeds allow browser access (CORS).
 UmoIQ's `routeConfig&verbose` lists every trip pattern on a route, including the ones TTC hides from its own maps ("501 Queen Short Turn towards Roncesvalles", "510 Spadina towards Queens Quay"). A car is a short turn when its pattern ends partway along the route's *usual* pattern: the longest one whose end at least 30% of that route's cars (in that direction) are heading to right now, so a route currently running to Humber doesn't mark every car as short of Long Branch. Ad-hoc short turns show up as soon as dispatch puts the car on the short pattern, often only a few stops ahead; nothing in the feed reveals them sooner.
 
 ## Distance and your location
-- **Scale.** The PING button is you, so distance is measured outward from the button's edge: a streetcar 3 m away sits on the edge, and the "100 m" ring is 100 m beyond it. Every label says the distance too. (Measured from the middle of the screen, anything nearby had to be pushed out from under the button to its edge, where the rings read hundreds of metres.)
-- **Location.** A phone's first answer to "where am I" is often a Wi-Fi/cell guess that can be hundreds of metres out and sharpens over a second or two. A ping watches the location and waits (up to 4 s) for ±20 m before using it. If it has to go with something rougher it says so, draws a dashed amber circle of that size, and redoes the radar by itself when a sharp fix arrives.
+- **Ring labels are exact.** One rule turns a distance into a radius on screen, for rings and vehicles alike, so a ring's label is exactly how far away anything on it is. The ring round the PING button is you: **0 m**. Labels are never rounded (1250 m reads "1.25 km").
+- **Mostly to scale.** The radar is true to scale unless that would press a vehicle 40 m or more away against the 0 m ring (the five nearest are spread too far apart). Then the scale tightens with distance: the outer rings bunch up, the labels stay true.
+- **Distance beats direction when there's no room.** A marker whose true direction is off-screen or under an open card moves round its own ring, never off it. Every marker's label also gives its distance.
+- **GPS only.** A phone's first answer to "where am I" is often a Wi-Fi/cell guess, ±35 m at best and sometimes a kilometre out. A ping waits up to 5 s for a GPS-grade fix (±20 m or better) and the status line shows what it got ("you ±5 m"). If it has to go ahead without one it says "rough location", draws a dashed amber circle of that size, and redoes the radar by itself when GPS arrives. After a ping the radar re-centres as the fix sharpens or you walk. A rougher reading of the same spot never replaces a sharper one.
+- **Real-Earth distances.** Metres are computed on the WGS84 ellipsoid (what GPS reports on), not a round Earth, which reads 0.3% short east–west in Toronto.
+- **Limits.** Phone GPS is good to about ±5 m in the open and ±10–30 m between tall buildings; it is not metre-accurate. A streetcar's own position is a GPS report about 10 s old (±10–20 m stopped, more when moving), so a car right beside you can read anywhere from "<10 m" to a few tens of metres.
 - **Check it.** ⓘ shows the exact coordinates the radar is centred on, their accuracy and source, with a link to open that spot in Maps. An accuracy of several km means Precise Location is off for Safari Websites (or for the app).
 
 ## One codebase, two places
@@ -48,7 +52,7 @@ iOS can re-ask for location in home-screen web apps. To avoid that, let the Shor
 2. Add **Open URLs** with `https://joe-rayment.github.io/fix-ttc/?lat=`[Current Location → Latitude]`&lon=`[Current Location → Longitude].
 3. Add the shortcut to the Home Screen or the Action Button. On first run choose **Always Allow**.
 
-The page uses that position for 45 seconds, then switches to live location if Safari already allows it, otherwise it keeps the launch position and says how old it is.
+A position passed in this way comes with no accuracy, so the page uses the phone's own GPS instead whenever Safari already allows it without asking. Otherwise it uses the launch position, and after 45 seconds says how old it is.
 
 Test any location: `?lat=43.6455&lon=-79.3953&fixed`.
 
