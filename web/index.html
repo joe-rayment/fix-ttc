@@ -490,7 +490,9 @@ function geom() {
     botY = Math.min(botY, card.offsetTop - 30);
     cy = Math.min(h / 2, Math.max(st + 88, (topY + botY) / 2));
   }
-  return { w, h, cy, diag: Math.hypot(w / 2, Math.max(cy, h - cy)), hw: w / 2 - 44, hTop: cy - topY, hBot: botY - cy };
+  // yb: lowest a marker's centre may sit (over the hint line when there's no card; clear of the card when there is)
+  return { w, h, cy, diag: Math.hypot(w / 2, Math.max(cy, h - cy)), hw: w / 2 - 44, hTop: cy - topY, hBot: botY - cy,
+    yb: botY - cy + (card.hidden ? 18 : 4) };
 }
 
 function project(pos, v, s) {
@@ -608,18 +610,33 @@ function place() {
 
   items.forEach(it => {
     [it.x, it.y] = turnXY(it.x0, it.y0);
-    const k = fit(it.x, it.y, G.w / 2 - 18, G.hTop + 4, G.hBot + 18);
+    const k = fit(it.x, it.y, G.w / 2 - 18, G.hTop + 4, G.yb);
     it.edge = k < 0.999; it.x *= k; it.y *= k; it.h = Math.hypot(it.x, it.y); it.rim = false;
   });
   // anything under the ping button is fanned out around its rim, keeping its bearing where possible
-  const RIM = BTN_CLEAR + 12, inner = items.filter(it => it.h < RIM);
+  const RIM = BTN_CLEAR + 12, inner = items.filter(it => it.h < RIM), GAP = 0.8;
   inner.forEach(it => { it.a = it.h < 1 ? Math.PI / 2 : Math.atan2(it.y, it.x); });
-  for (let pass = 0; pass < 30 && inner.length > 1; pass++) {
-    inner.sort((a, b) => a.a - b.a);
-    inner.forEach((it, k) => {
-      const nx = inner[(k + 1) % inner.length]; let d = nx.a - it.a; if (k === inner.length - 1) d += 2 * Math.PI;
-      if (d < 0.8) { it.a -= (0.8 - d) / 2; nx.a += (0.8 - d) / 2; }
-    });
+  const low = G.yb / RIM; // sine of the lowest angle the rim may use: an open card can hide its bottom
+  if (low >= 1) {
+    for (let pass = 0; pass < 30 && inner.length > 1; pass++) {
+      inner.sort((a, b) => a.a - b.a);
+      inner.forEach((it, k) => {
+        const nx = inner[(k + 1) % inner.length]; let d = nx.a - it.a; if (k === inner.length - 1) d += 2 * Math.PI;
+        if (d < GAP) { it.a -= (GAP - d) / 2; nx.a += (GAP - d) / 2; }
+      });
+    }
+  } else if (inner.length) { // usable rim is an arc over the top, from lower-left round to lower-right
+    const lim = Math.asin(Math.max(-1, low)), a0 = Math.PI - lim, L = Math.PI + 2 * lim;
+    inner.forEach(it => { const T = 2 * Math.PI, u = ((it.a - a0) % T + T) % T; it.u = u <= L ? u : u - L < T - u ? L : 0; });
+    for (let pass = 0; pass < 30; pass++) {
+      inner.sort((a, b) => a.u - b.u);
+      for (let k = 0; k + 1 < inner.length; k++) {
+        const d = inner[k + 1].u - inner[k].u;
+        if (d < GAP) { inner[k].u -= (GAP - d) / 2; inner[k + 1].u += (GAP - d) / 2; }
+      }
+      inner.forEach(it => { it.u = Math.min(L, Math.max(0, it.u)); });
+    }
+    inner.forEach(it => { it.a = a0 + it.u; });
   }
   inner.forEach(it => { it.x = RIM * Math.cos(it.a); it.y = RIM * Math.sin(it.a); it.rim = true; });
   // nudge labels of bunched markers apart (nearest keeps its spot)

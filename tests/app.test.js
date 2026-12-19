@@ -99,13 +99,13 @@ test("an open vehicle card never covers PING or the dot it's about", async () =>
         const sel = document.querySelector(".selring"), sr = sel && sel.getBoundingClientRect();
         const hit = document.elementFromPoint(ping.x + ping.width / 2, ping.y + ping.height / 2);
         return { open: !card.hidden, cardTop: card.offsetTop, pingTop: ping.top, pingBottom: ping.bottom,
-          pingHit: !!hit && !!hit.closest("#ping"), dotY: sr ? sr.top + sr.height / 2 : null };
+          pingHit: !!hit && !!hit.closest("#ping"), dotBottom: sr ? sr.bottom : null };
       });
       const where = `${device} ${name} dot ${i}`;
       assert.ok(r.open, `${where}: card didn't open`);
       assert.ok(r.pingBottom <= r.cardTop - 4, `${where}: card (top ${r.cardTop}) covers PING (bottom ${r.pingBottom})`);
       assert.ok(r.pingTop >= 0 && r.pingHit, `${where}: PING not tappable`);
-      assert.ok(r.dotY != null && r.dotY < r.cardTop, `${where}: selected dot hidden under the card`);
+      assert.ok(r.dotBottom != null && r.dotBottom <= r.cardTop, `${where}: selected dot (bottom ${r.dotBottom}) under the card (top ${r.cardTop})`);
     }
     // closing the card puts the radar back in the middle
     await tapEl(t.page, "#sheet [data-close]");
