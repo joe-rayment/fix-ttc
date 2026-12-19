@@ -60,7 +60,7 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 .fov{opacity:0;transition:opacity .4s;pointer-events:none}
 .headup .fov{opacity:1}
 #hint{position:absolute;left:0;right:0;bottom:calc(var(--sb) + 18px);text-align:center;font-size:13px;color:var(--muted);
-  pointer-events:none;transition:opacity .3s}
+  pointer-events:none;transition:opacity .3s;white-space:nowrap}
 .sheet-open #hint{opacity:0}
 
 .ring{fill:none;stroke:var(--sonar-dim);stroke-width:1}
@@ -80,6 +80,8 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 .lg .on{background:var(--ink);box-shadow:0 0 0 3px #e8f3ee33}
 .lg .off{border:2px solid var(--ink);width:10px;height:10px;opacity:.85}
 .lg b{font-weight:400;margin-right:14px}
+.lg .st{border:2px dashed var(--warn);width:10px;height:10px}
+.bliplbl .stl{fill:var(--warn)}
 .bliplbl{font:800 14px -apple-system,system-ui,sans-serif;fill:#fff;paint-order:stroke;stroke:#06110d;stroke-width:4px;stroke-linejoin:round}
 .ctx{fill-opacity:.35;pointer-events:none}
 .buslbl{fill:#a9b8b2;font-size:12px;font-weight:700}
@@ -101,6 +103,8 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 .sh-big{font-size:20px;font-weight:700;margin:8px 0 4px}
 .sh-big.ok{color:var(--sonar)}
 .sh-big.away{color:var(--muted)}
+.sh-big.turn{color:var(--warn)}
+.sh-turn{color:var(--warn);font-size:14.5px;font-weight:600;margin:-2px 0 6px}
 .sh-meta{font-size:14px;color:var(--muted)}
 .sh-id{margin-top:12px;font-size:15px;color:var(--ink);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .sh-id b{font-size:18px;letter-spacing:.02em}
@@ -140,6 +144,9 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
   <p>Only real streetcars (TTC fleet #4400–4699) and subway/LRT trains are shown. Replacement buses running under streetcar
     route numbers never count toward the 5 nearest; within 150 m they appear as grey ✕ squares so you can check the
     vehicle in front of you. Arrows show direction of travel. Solid, glowing dots are coming toward you; hollow rings are moving away.</p>
+  <p>A dashed amber ring and ↩&#xFE0E; mark a short turn: TTC has put that car on a trip that ends partway along the route.
+    If it turns back before your stop it's drawn hollow. Short turns ordered on the spot show up as soon as dispatch
+    reassigns the car, often only a few stops ahead, so ping again before you commit.</p>
   <p>Verify: ping when a vehicle is at your stop. Its card opens automatically with its fleet number, which is painted on
     the vehicle. Streetcar positions are ~10 s old GPS, nudged forward by speed; expect ~10–20 m when stopped and
     ~20–50 m when moving.</p>
@@ -279,25 +286,56 @@ function streetcarRoutes() {
     return tags.filter(t => /^5\d\d$/.test(t) || (/^3\d\d$/.test(t) && has.has(String(+t + 200))));
   });
 }
+// Every trip pattern on the route, including those TTC hides from its own maps: short turns are among them.
+const rcMem = new Map();
 function routeConfig(tag) {
-  return store("rc.v3." + tag, 6 * 3600e3, async () => {
-    const r = (await umo(`command=routeConfig&a=ttc&r=${encodeURIComponent(tag)}&terse`)).route;
-    const stops = {}; arr(r.stop).forEach(s => { stops[s.tag] = s; });
+  if (!rcMem.has(tag)) rcMem.set(tag, store("rc.v4." + tag, 6 * 3600e3, async () => {
+    const r = (await umo(`command=routeConfig&a=ttc&r=${encodeURIComponent(tag)}&terse&verbose`)).route;
+    const stops = {}; arr(r.stop).forEach(s => { stops[s.tag] = [+s.lat, +s.lon, s.title]; });
     return {
-      title: String(r.title || tag).replace(/^(\d+)-/, "$1 "),
-      dirs: arr(r.direction).map(d => {
-        const tags = arr(d.stop).map(x => x.tag);
-        return {
-          tag: d.tag, idx: String(d.tag).split("_")[1], name: d.name,
-          dest: (String(d.title).match(/towards (.+)$/) || [])[1] || "",
-          bus: /bus/i.test(`${d.tag} ${d.title}`),
-          // skip the final stop and "_ar" arrival stops — cars terminate there
-          stops: tags.slice(0, -1).filter(t => !/_ar$/.test(t)).map(t => stops[t]).filter(Boolean)
-            .map(s => [s.tag, +s.lat, +s.lon, s.title]),
-        };
-      }),
+      title: String(r.title || tag).replace(/^(\d+)-/, "$1 "), stops,
+      dirs: arr(r.direction).map(d => ({ tag: d.tag, name: d.name, title: d.title, ui: String(d.useForUI) === "true",
+        seq: arr(d.stop).map(x => x.tag).filter(t => stops[t]) })),
     };
-  });
+  }).then(raw => ({
+    title: raw.title,
+    dirs: raw.dirs.filter(d => d.seq.length > 1).map(d => {
+      const all = d.seq.map(t => [t, ...raw.stops[t]]), end = all[all.length - 1];
+      return {
+        tag: d.tag, idx: String(d.tag).split("_")[1], name: d.name, ui: d.ui, all, end: { lat: end[1], lon: end[2], title: end[3] },
+        dest: (String(d.title).match(/towards (.+)$/) || [])[1] || "",
+        bus: /bus/i.test(`${d.tag} ${d.title}`), shortTitle: /short turn/i.test(d.title),
+        len: all.reduce((a, s, i) => i ? a + meters({ lat: all[i - 1][1], lon: all[i - 1][2] }, { lat: s[1], lon: s[2] }) : 0, 0),
+        // skip the final stop and "_ar" arrival stops — cars terminate there
+        stops: all.slice(0, -1).filter(s => !/_ar$/.test(s[0])),
+      };
+    }),
+  })).catch(e => { rcMem.delete(tag); throw e; }));
+  return rcMem.get(tag);
+}
+
+// ---- short turns: trips TTC ends partway along the route, planned or decided by dispatch on the spot ----------
+// The feed shows one as the car's trip pattern ending partway along the usual one. "Usual" = the longest pattern
+// whose end a good share of the cars on that route and direction are heading to right now.
+const END_M = 300;
+const nearestIdx = (seq, p) => seq.reduce((b, s, i) => { const m = meters(p, { lat: s[1], lon: s[2] }); return m < b.m ? { i, m } : b; }, { i: -1, m: Infinity });
+function usualPattern(rc, route, idx, fleet) {
+  const P = rc.dirs.filter(d => d.idx === idx && !d.bus), ends = [], endOf = new Map();
+  for (const d of P) {
+    let e = ends.find(e => meters(e.p, d.end) < END_M); if (!e) ends.push(e = { p: d.end, n: 0 });
+    endOf.set(d, e); if (d.ui) e.n++;
+  }
+  for (const c of fleet) { const d = c.route === route && P.find(d => d.tag === c.dirTag); if (d) endOf.get(d).n++; }
+  const total = ends.reduce((a, e) => a + e.n, 0), byLen = (a, b) => b.len - a.len;
+  return P.filter(d => !d.shortTitle && endOf.get(d).n >= 0.3 * total).sort(byLen)[0] || P.filter(d => !d.shortTitle).sort(byLen)[0];
+}
+function shortTurn(rc, route, dir, fleet, pos) {
+  if (!dir || dir.bus) return null;
+  const U = usualPattern(rc, route, dir.idx, fleet);
+  if (!U || U === dir || meters(dir.end, U.end) < END_M) return null;
+  const t = nearestIdx(U.all, dir.end);
+  if (!dir.shortTitle && (t.m > 200 || t.i >= U.all.length - 2)) return null; // ends off the usual route, not partway along it
+  return { at: dir.dest || shortStop(dir.end.title), usual: U.dest, beforeYou: nearestIdx(U.all, pos).i > t.i };
 }
 
 // UmoIQ GPS is ~10 s old by the time you see it. Moving vehicles are advanced 0.6 × speed × age along
@@ -328,7 +366,7 @@ async function streetcars(pos) {
   return { cars: [...cars.values()], buses };
 }
 
-async function describeStreetcars(pos, list, withEta = true) {
+async function describeStreetcars(pos, list, withEta = true, fleet = list) {
   const cfg = {};
   await Promise.all([...new Set(list.map(c => c.route))].map(async r => { cfg[r] = await routeConfig(r).catch(() => null); }));
   const want = new Map();
@@ -337,8 +375,9 @@ async function describeStreetcars(pos, list, withEta = true) {
     c.routeName = rc ? rc.title.replace(/^\d+\s*/, "") : "";
     const idx = String(c.dirTag).split("_")[1];
     const dir = rc && c.dirTag && (rc.dirs.find(d => d.tag === c.dirTag) || rc.dirs.find(d => d.idx === idx && !d.bus) || rc.dirs.find(d => d.idx === idx));
-    if (dir) { c.dirName = dir.name; c.dest = dir.dest; }
+    if (dir) { c.dirName = dir.name; c.dest = dir.dest; c.turn = shortTurn(rc, c.route, dir, fleet, pos); }
     c.approaching = c.heading == null ? null : angDiff(c.heading, bearing(c, pos)) < 90;
+    if (c.turn && c.turn.beforeYou) continue; // turns back before your stop: nothing to walk to, no ETA
     // nearest stop to you on this car's direction: is the car before it (coming) or past it? + ask its ETA there
     if (dir && dir.stops.length) {
       let best = null, carIdx = 0, carM = Infinity;
@@ -525,18 +564,21 @@ function render(animate) {
         <text class="bliplbl buslbl"></text></g>`;
     } else {
       // coming toward you: solid dot with a glow · moving away: hollow ring, outlined arrow, grey label
-      const c = colorOf(v), away = v.approaching === false;
+      // short turn: dashed amber ring + ↩; one that turns back before your stop is hollow too
+      const c = colorOf(v), turn = v.turn, away = v.approaching === false || !!(turn && turn.beforeYou);
       const arrow = v.heading == null ? "" : away
         ? `<path class="dir" d="M0,-21 L5.5,-12.5 L-5.5,-12.5 Z" fill="none" stroke="${c}" stroke-width="1.8" stroke-linejoin="round"/>`
         : `<path class="dir" d="M0,-22 L6.5,-12 L-6.5,-12 Z" fill="${c}"/>`;
+      const st = turn ? `<circle class="st" r="${away ? 12 : 14}" fill="none" stroke="var(--warn)" stroke-width="2.2" stroke-dasharray="3.4 2.6"/>` : "";
       const dot = away
-        ? `<circle r="7.5" fill="#06110d" stroke="${c}" stroke-width="3.2"/>`
-        : `${v.approaching ? `<circle class="halo" r="15" fill="${c}"/>` : ""}<circle r="9.5" fill="${c}" stroke="#06110d" stroke-width="2.4"/>`;
-      const how = away ? "moving away" : v.approaching ? "coming toward you" : "direction unknown";
-      blips += `<g class="blip ${away ? "away" : ""}" ${it.attr} role="button" aria-label="${esc(labelOf(v))}, ${how}: details" ${at}>
+        ? `${st}<circle r="7.5" fill="#06110d" stroke="${c}" stroke-width="3.2"/>`
+        : `${v.approaching ? `<circle class="halo" r="15" fill="${c}"/>` : ""}${st}<circle r="9.5" fill="${c}" stroke="#06110d" stroke-width="2.4"/>`;
+      const how = (turn ? `short turn at ${turn.at}, ` : "") +
+        (turn && turn.beforeYou ? "turns back before reaching you" : away ? "moving away" : v.approaching ? "coming toward you" : "direction unknown");
+      blips += `<g class="blip ${away ? "away" : ""}" ${it.attr} role="button" aria-label="${esc(labelOf(v))}, ${esc(how)}: details" ${at}>
         <circle r="28" fill="transparent"/>${ring}
         <g class="vis">${arrow}${dot}</g>
-        <text class="bliplbl"></text></g>`;
+        <text class="bliplbl"><tspan></tspan>${turn ? `<tspan class="stl">↩\uFE0E</tspan>` : ""}<tspan></tspan></text></g>`;
     }
   }
   if (animate) blips += `<circle class="ripple" r="${G.diag.toFixed(0)}"/>`;
@@ -592,8 +634,9 @@ function place() {
     // labels go right, except on the left of the button's rim or against the right edge
     const left = (it.rim && it.x < -8) || it.x > G.w / 2 - 74;
     it.txt.setAttribute("x", left ? -14 : 14); it.txt.setAttribute("text-anchor", left ? "end" : "start"); it.txt.setAttribute("y", it.ly);
-    const lbl = it.base + (it.edge ? ` · ${fmtDist(it.v.d)}` : ""); // pinned to the edge: say how far
-    if (it.txt.textContent !== lbl) it.txt.textContent = lbl;
+    const sp = it.txt.querySelectorAll("tspan"), far = it.edge ? ` · ${fmtDist(it.v.d)}` : ""; // pinned to the edge: say how far
+    if (sp.length) { sp[0].textContent = it.base; if (sp[sp.length - 1].textContent !== far) sp[sp.length - 1].textContent = far; }
+    else if (it.txt.textContent !== it.base + far) it.txt.textContent = it.base + far;
   }
 }
 
@@ -608,7 +651,9 @@ function renderSheet() {
   const dir = v.dirName ? (sc ? `${v.dirName}bound` : v.dirName) : "";
   const stopName = v.stop ? (sc ? shortStop(v.stop.title) : v.stop.title) : "";
   let big, cls = "ok";
-  if (v.approaching && v.eta != null && v.stop) big = v.eta <= 0 ? `At ${esc(stopName)} now` : `Reaches ${esc(stopName)} in ${v.eta} min`;
+  const turn = v.turn;
+  if (turn && turn.beforeYou) { big = `Turns back at ${esc(turn.at)} before reaching you`; cls = "turn"; }
+  else if (v.approaching && v.eta != null && v.stop) big = v.eta <= 0 ? `At ${esc(stopName)} now` : `Reaches ${esc(stopName)} in ${v.eta} min`;
   else if (v.approaching) big = "Coming toward you";
   else if (v.approaching === false) { big = sc ? "Moving away" : `Past ${esc(stopName)}`; cls = "away"; }
   else { big = "Direction unknown"; cls = "away"; }
@@ -616,11 +661,13 @@ function renderSheet() {
   const meta = [`${sc ? "" : "~"}${fmtDist(v.d)} ${compass(brg)} of you`];
   if (sc) meta.push(gpsText(v));
   else meta.push("position estimated from TTC next-train times");
-  const verify = sc ? `<div class="sh-id"><span class="chip ok">✓ Streetcar</span> car <b>${esc(v.id)}</b>${v.here ? " · the number on the one in front of you should match" : ""}</div>` : "";
+  const verify = sc ? `<div class="sh-id"><span class="chip ok">✓ Streetcar</span>${turn ? ` <span class="chip warn">↩\uFE0E Short turn</span>` : ""}
+    car <b>${esc(v.id)}</b>${v.here ? " · the number on the one in front of you should match" : ""}</div>` : "";
+  const turnNote = turn ? `<div class="sh-turn">${turn.beforeYou ? "" : `↩\uFE0E Turns back at ${esc(turn.at)}. `}Doesn't go on to ${esc(turn.usual || "the end of the line")}.</div>` : "";
   sh.innerHTML = `<div class="sh-head">${badge}
       <div class="sh-title">${esc(v.routeName || "")}${dir ? ` · ${esc(dir)}` : ""}${v.dest ? `<span class="to">→ ${esc(v.dest)}</span>` : ""}</div>
       <button class="x" type="button" data-close aria-label="Close">×</button></div>
-    ${verify}<div class="sh-big ${cls}">${big}</div>
+    ${verify}<div class="sh-big ${cls}">${big}</div>${turnNote}
     <div class="sh-meta">${meta.join(" · ")}</div>${directionsHTML(v, stopName)}`;
   sh.hidden = false;
   updateDirections();
@@ -629,7 +676,7 @@ function renderSheet() {
 // Where to stand to catch it: the stop on its route (its direction) nearest you, or the station.
 const AT_STOP_M = 25;
 function directionsHTML(v, stopName) {
-  if (!v.stop || v.stop.lat == null || v.approaching === false) return "";
+  if (!v.stop || v.stop.lat == null || v.approaching === false || (v.turn && v.turn.beforeYou)) return "";
   const m = meters(last.pos, v.stop), sc = v.kind === "sc";
   const side = (String(v.stop.title).match(/\b(north|south|east|west)\s+side\b/i) || [""])[0].toLowerCase();
   const name = sc ? stopName : /station$/i.test(stopName) ? stopName : `${stopName} Station`;
@@ -665,11 +712,13 @@ function busSheet(v) {
 }
 
 const LEGEND = `<span class="lg"><i class="on"></i><b>coming</b><i class="off"></i><b>moving away</b></span>`;
+const LEGEND_TURN = `<span class="lg"><i class="st"></i><b>short turn</b></span>`;
 function setHint() {
   const h = $("#hint");
   if (!last) h.textContent = "";
   else if (!last.top.length) h.textContent = "Nothing found nearby";
   else if (compassWaiting()) h.textContent = "Tap anywhere to turn on the compass";
+  else if (last.top.some(v => v.turn)) h.innerHTML = LEGEND + LEGEND_TURN; // no room for the tip on one line
   else h.innerHTML = LEGEND + (tapped() ? "" : "· tap a dot for details");
 }
 
@@ -748,7 +797,7 @@ async function ping() {
     if (extra.length) all = all.concat(await trains(pos, extra).catch(() => [])).sort((a, b) => a.d - b.d);
     const top = all.slice(0, SHOW);
     const close = sc.status === "fulfilled" ? sc.value.buses.filter(b => b.d <= VERIFY_M).sort((a, b) => a.d - b.d) : [];
-    await Promise.all([describeStreetcars(pos, top.filter(v => v.kind === "sc")).catch(() => {}),
+    await Promise.all([describeStreetcars(pos, top.filter(v => v.kind === "sc"), true, sc.value ? sc.value.cars : []).catch(() => {}),
       describeStreetcars(pos, close, false).catch(() => {})]);
     const far = top.length ? top[top.length - 1].d : 0;
     const busesNear = sc.status === "fulfilled" ? sc.value.buses.filter(b => b.d <= Math.max(far * 1.2, 500)).length : 0;

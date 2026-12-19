@@ -28,12 +28,15 @@ const fixtureFile = name => path.join(FIXTURES, `${name}.json`);
 const loadFixtures = name => JSON.parse(fs.readFileSync(fixtureFile(name), "utf8"));
 
 // Replays recorded feed responses; anything not recorded fails the request and is reported in `missing`.
-async function replay(page, name) {
+// `edit(url, json)` may change a response before the page sees it (e.g. to put a car on a short-turn trip).
+async function replay(page, name, edit) {
   const fx = loadFixtures(name), missing = [];
   await page.route(FEEDS, route => {
     const url = route.request().url(), hit = fx[url];
     if (!hit) { missing.push(url); return route.fulfill({ status: 404, body: "{}", headers: { "access-control-allow-origin": "*" } }); }
-    return route.fulfill({ status: hit.status, body: hit.body,
+    let body = hit.body;
+    if (edit) { const j = JSON.parse(body), out = edit(url, j); if (out !== undefined) body = JSON.stringify(out); }
+    return route.fulfill({ status: hit.status, body,
       headers: { "content-type": "application/json", "access-control-allow-origin": "*" } });
   });
   return missing;

@@ -1,6 +1,6 @@
 # Rail Sonar
 
-Full-screen sonar for iPhone. You are the centre; tap it to ping. The **5 nearest real TTC streetcars and subway/LRT trains** appear as dots with direction arrows (dimmed = moving away). Tap a dot for route, direction, ETA at your nearest stop, distance, car number, and an arrow + label pointing to the stop (or station) to walk to. Replacement buses are ignored.
+Full-screen sonar for iPhone. You are the centre; tap it to ping. The **5 nearest real TTC streetcars and subway/LRT trains** appear as dots with direction arrows: solid = coming toward you, hollow = moving away, dashed amber ring + ↩ = short turn (hollow if it turns back before your stop). Tap a dot for route, direction, ETA at your nearest stop, distance, car number, and an arrow + label pointing to the stop (or station) to walk to. Replacement buses are ignored.
 
 The radar turns with your phone: up is the way you're facing, so the dots line up with the real streetcars. iOS asks for **Motion & Orientation** access on your first tap (Safari remembers it until it's quit). Tap the compass button for north-up. Heading is corrected for Toronto's ~10° W magnetic declination.
 
@@ -9,6 +9,10 @@ The radar turns with your phone: up is the way you're facing, so the dots line u
 - **Subway & LRT** (Lines 1, 2, 4, 5, 6): TTC publishes no train GPS, so positions are estimated from TTC's Next Train Arrival System (`ntas.ttc.ca`) "next train in N min" at the platforms near you, walked back along the scheduled run times (`rail-lines.js`). Shuttle buses never appear in NTAS.
 
 Static page, no server, no API keys. Both feeds allow browser access (CORS).
+
+## How short turns are spotted
+
+UmoIQ's `routeConfig&verbose` lists every trip pattern on a route, including the ones TTC hides from its own maps ("501 Queen Short Turn towards Roncesvalles", "510 Spadina towards Queens Quay"). A car is a short turn when its pattern ends partway along the route's *usual* pattern: the longest one whose end at least 30% of that route's cars (in that direction) are heading to right now, so a route currently running to Humber doesn't mark every car as short of Long Branch. Ad-hoc short turns show up as soon as dispatch puts the car on the short pattern, often only a few stops ahead; nothing in the feed reveals them sooner.
 
 ## One codebase, two places
 | | What | Updates |

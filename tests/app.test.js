@@ -15,7 +15,7 @@ const at = (name, extra = "&fixed") => `${site.url}?lat=${scenarios[name].lat}&l
 // opens the radar at a scenario and waits for the ping to land
 async function open(name, opts = {}, url = at(name)) {
   const t = await phone(browser, opts);
-  t.missing = await replay(t.page, name);
+  t.missing = await replay(t.page, name, opts.edit);
   await t.page.goto(url);
   if (opts.native) await t.page.evaluate(({ lat, lon }) => railNative.position(lat, lon, 8, Date.now()), scenarios[name]);
   await ready(t.page);
@@ -69,13 +69,13 @@ test("moving away is drawn hollow; coming toward you is solid", async () => {
     const r = await t.page.evaluate(() => last.top.map((v, i) => {
       const g = document.querySelector(`.blip[data-i="${i}"]`), dots = [...g.querySelectorAll(".vis circle")];
       const main = dots[dots.length - 1];
-      return { approaching: v.approaching, away: g.classList.contains("away"), fill: main.getAttribute("fill"),
+      return { approaching: v.approaching, beforeYou: !!(v.turn && v.turn.beforeYou), away: g.classList.contains("away"), fill: main.getAttribute("fill"),
         halo: !!g.querySelector(".halo"), label: g.getAttribute("aria-label") };
     }));
     for (const b of r) {
-      if (b.approaching === false) {
+      if (b.approaching === false || b.beforeYou) {
         assert.ok(b.away && b.fill === "#06110d" && !b.halo, `away vehicle not hollow: ${JSON.stringify(b)}`);
-        assert.match(b.label, /moving away/);
+        assert.match(b.label, b.beforeYou ? /turns back before reaching you/ : /moving away/);
       } else {
         assert.ok(!b.away && b.fill !== "#06110d", `vehicle not solid: ${JSON.stringify(b)}`);
         assert.equal(b.halo, b.approaching === true);
@@ -114,6 +114,78 @@ test("an open vehicle card never covers PING or the dot it's about", async () =>
     assert.ok(mid < 1, `${device} ${name}: PING not re-centred`);
     await done(t);
   }
+});
+
+// Puts an extra streetcar into the 510's live feed: on Spadina just south of Queen, heading south.
+const add510 = (id, dirTag) => (url, j) => {
+  if (!/command=vehicleLocations&a=ttc&r=510&/.test(url)) return;
+  j.vehicle = [].concat(j.vehicle || [], { id, routeTag: "510", dirTag, lat: "43.6474", lon: "-79.3959", heading: "160",
+    speedKmHr: "0", secsSinceReport: "3", predictable: "true" });
+  return j;
+};
+const blip = (page, id) => page.evaluate(id => {
+  const i = last.top.findIndex(v => v.id === id), g = document.querySelector(`.blip[data-i="${i}"]`);
+  return i < 0 ? null : { i, turn: last.top[i].turn, away: g.classList.contains("away"), ring: !!g.querySelector(".vis .st"),
+    label: g.querySelector(".bliplbl").textContent, aria: g.getAttribute("aria-label"),
+    hint: document.querySelector("#hint").textContent, hintFits: document.querySelector("#hint").scrollWidth <= innerWidth };
+}, id);
+
+test("a short-turning streetcar is marked ↩ and its card says where it turns back", async () => {
+  const t = await open("king-spadina", { device: "iPhone SE", edit: add510("4690", "510_0_510B") }); // ends at Queens Quay, not Union
+  const b = await blip(t.page, "4690");
+  assert.ok(b, "short-turning car is among the 5 nearest");
+  assert.deepEqual(b.turn, { at: "Queens Quay", usual: "Union Station", beforeYou: false });
+  assert.ok(b.ring && !b.away, JSON.stringify(b));
+  assert.match(b.label, /^510↩/);
+  assert.match(b.aria, /short turn at Queens Quay, coming toward you/);
+  assert.match(b.hint, /short turn/);
+  assert.ok(b.hintFits, "legend fits on one line");
+  if (!(await t.page.$eval("#sheet", el => el.hidden))) await tapEl(t.page, "#sheet [data-close]");
+  await tapEl(t.page, `.blip[data-i="${b.i}"]`);
+  await t.page.waitForTimeout(200);
+  const s = await sheetText(t.page);
+  assert.match(s, /↩︎? Short turn/);
+  assert.match(s, /Turns back at Queens Quay\. Doesn't go on to Union Station\./);
+  assert.match(s, /Walk to |You're at the /, "it still reaches you, so it says where to catch it");
+  assert.deepEqual(t.errors, []);
+  await t.ctx.close();
+});
+
+test("a short turn that ends before your stop is drawn hollow, with no walking directions", async () => {
+  // you're one stop past King; this car's trip ends at King
+  const t = await open("spadina-front", { edit: add510("4691", "510_0_510ki") });
+  const b = await blip(t.page, "4691");
+  assert.ok(b, "short-turning car is among the 5 nearest");
+  assert.deepEqual(b.turn, { at: "King", usual: "Union Station", beforeYou: true });
+  assert.ok(b.ring && b.away, JSON.stringify(b));
+  assert.match(b.aria, /turns back before reaching you/);
+  if (!(await t.page.$eval("#sheet", el => el.hidden))) await tapEl(t.page, "#sheet [data-close]");
+  await tapEl(t.page, `.blip[data-i="${b.i}"]`);
+  await t.page.waitForTimeout(200);
+  const s = await sheetText(t.page);
+  assert.match(s, /Turns back at King before reaching you/);
+  assert.match(s, /Doesn't go on to Union Station/);
+  assert.doesNotMatch(s, /Walk to|You're at the/);
+  assert.deepEqual(t.errors, []);
+  await t.ctx.close();
+});
+
+test("short turns are judged against where the route's cars are actually going", async () => {
+  const t = await open("king-spadina");
+  const r = await t.page.evaluate(async () => {
+    const rc = await routeConfig("501"), pos = { lat: 43.6525, lon: -79.3793 }, dir = tag => rc.dirs.find(d => d.tag === tag);
+    const fleet = (tag, n) => Array.from({ length: n }, () => ({ route: "501", dirTag: tag }));
+    return {
+      // 501 cars now run to Humber; the Long Branch pattern still exists, so "shorter than the longest" isn't enough
+      humber: shortTurn(rc, "501", dir("501_1_501Acon"), fleet("501_1_501Acon", 12), pos),
+      roncesvalles: shortTurn(rc, "501", dir("501_1_NERQ"), fleet("501_1_501Acon", 12), pos),
+      full: shortTurn(rc, "501", dir("501_0_501Acon"), fleet("501_0_501Acon", 12), pos),
+    };
+  });
+  assert.equal(r.humber, null);
+  assert.equal(r.full, null);
+  assert.deepEqual(r.roncesvalles, { at: "Roncesvalles", usual: "Humber", beforeYou: false });
+  await done(t);
 });
 
 test("launch coordinates are removed from the address after use", async () => {
