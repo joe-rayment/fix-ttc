@@ -13,7 +13,7 @@ Static page, no server, no API keys. Both feeds allow browser access (CORS).
 ## The stop on the card
 Every card names the stop nearest you on that vehicle's own trip pattern (for a train, the station and platform), and gives two distances:
 - **the vehicle's**, measured along the route from stop to stop, not in a straight line: a Line 1 train at Osgoode bound for Finch is 640 m from Queen station but 1.7 km of track away, round by Union. It reads "from the stop" while the vehicle has yet to reach it, "past the stop" after, "at the stop" within 25 m (a train: when it's due now). When the track is much the longer way the card says "along the route".
-- **yours**, in a straight line. Within 150 m it's to the metre with GPS's own accuracy beside it ("44 m W · ±5 m"); farther, an arrow that turns with the phone and the walking time. Either way a Maps link.
+- **yours**, in a straight line. Within 150 m it's to the metre with GPS's own accuracy beside it ("44 m W · ±5 m"); farther, an arrow that turns with the phone, the walking time and a Maps link.
 
 ## Is this the right stop?
 Stops move when routes change, and the signs don't always keep up. The card stacks up what can be known:

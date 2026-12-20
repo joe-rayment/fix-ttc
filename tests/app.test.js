@@ -635,7 +635,7 @@ test("a vehicle's card: the stop nearest you by number and corner, how far the v
   const mine = shown(s, /You: ([\d.]+) (m) (\S+) · ±8 m/);
   assert.ok(Math.abs(mine.m - you) <= 1, `card says ${mine.m} m, it is ${you.toFixed(1)} m`);
   assert.equal(mine.rest, ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(way / 45) % 8], `north-up, the stop is named by compass point: ${s}`);
-  assert.equal(await p.$eval("#sheet .dirn a", a => a.href), `https://maps.apple.com/?daddr=${stop.lat},${stop.lon}&dirflg=w`);
+  assert.equal(await p.locator("#sheet .dirn a").count(), 0, "this near, the sketch is the directions: no Maps link");
 
   // the sketch: everything where it really is, to one scale
   let sk = await sketchOf(p);
@@ -665,6 +665,7 @@ test("a vehicle's card: the stop nearest you by number and corner, how far the v
   assert.equal(await p.locator("#sheet .skw").count(), 0, "no sketch");
   reads(shown(s, /You: ([\d.]+) (k?m) ahead/).m, gap(HERE, far.stop), s);
   assert.match(s, /You: [\d.]+ k?m \S+( · \d+ min walk)? Maps/);
+  assert.equal(await p.$eval("#sheet .dirn a", a => a.href), `https://maps.apple.com/?daddr=${far.stop.lat},${far.stop.lon}&dirflg=w`);
   assert.ok(turn(await arrowAt(p), brg(HERE, far.stop) - way) < 3, "the arrow points to it, allowing for the way you face");
   await p.evaluate(() => railNative.heading(0)); await p.waitForTimeout(700);
   assert.ok(turn(await arrowAt(p), brg(HERE, far.stop)) < 3, "facing north, it points along the stop's compass bearing");

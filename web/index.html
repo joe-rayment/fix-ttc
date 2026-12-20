@@ -117,13 +117,14 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 .chip.warn{background:#ffb34722;color:var(--warn)}
 .chip.muted{background:#9fb3ab22;color:var(--muted)}
 .busbig{color:var(--warn)}
-.dirn{position:relative;margin-top:12px;padding:10px 12px;border-radius:14px;background:#38e39a12;border:1px solid #38e39a2e}
-.dirn>b{display:block;font-size:16px;margin:0 62px 2px 0}
+.dirn{margin-top:12px;padding:10px 12px;border-radius:14px;background:#38e39a12;border:1px solid #38e39a2e}
+.dirn>b{display:block;font-size:16px;margin-bottom:2px}
 .dirn .row{display:flex;align-items:center;gap:12px}
 .dirn svg{flex:none;width:42px;height:42px}
 .skw{flex:none;position:relative;margin:0 0 6px -4px}
 .skw::after{content:attr(data-range);position:absolute;left:0;right:0;bottom:-7px;text-align:center;font-size:10.5px;font-weight:600;color:var(--muted)}
 .dirn svg.sk{display:block;width:88px;height:88px}
+@media (max-width:350px){.dirn svg.sk{width:70px;height:70px}}
 .sk .rim{fill:#06110d80;stroke:var(--sonar-dim);stroke-width:.8;stroke-dasharray:2 2.5}
 .sk .gps{fill:#e8f3ee24}
 .sk .trk{fill:none;stroke:var(--sonar-dim);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
@@ -141,7 +142,7 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 .dirn .txt span{display:block;font-size:14px;color:var(--muted)}
 .dirn .txt i{font-style:normal;font-weight:600;color:var(--ink)}
 .dirn .txt u{text-decoration:none}
-.dirn a{position:absolute;top:3px;right:12px;color:var(--sonar);font-weight:600;font-size:13px;text-decoration:none;white-space:nowrap;padding:9px 0 9px 12px}
+.dirn a{display:inline-block;color:var(--sonar);font-weight:600;font-size:13px;text-decoration:none;white-space:nowrap;padding:8px 0 8px 4px;margin:-8px 0}
 #info p{margin:0 0 8px;font-size:14px;color:var(--muted);line-height:1.5}
 #info p:first-of-type{margin-top:10px}
 #info .build{font-size:12px;opacity:.7;margin:4px 0 0}
@@ -1031,11 +1032,12 @@ function place() {
       const a = (deg - 90) * rad, x = rg.r * Math.cos(a) + 5, y = rg.r * Math.sin(a) - 5;
       const b = { x0: x - 2, x1: x + rg.w, y0: y - 11, y1: y + 3 };
       if (b.x0 < 4 - G.w / 2 || b.x1 > G.w / 2 - 4 || b.y0 < -G.hTop - 3 || b.y1 > G.yb + 6) continue;
-      fallback = fallback || { deg, x, y, b };
+      const clear = Math.min(...items.map(it => Math.hypot(it.x - (x + rg.w / 2), it.y - (y - 4)))); // from the label's middle to the nearest marker
+      if (!fallback || clear > fallback.clear) fallback = { deg, x, y, b, clear };
       if (taken.some(t => b.x0 < t.x1 && b.x1 > t.x0 && b.y0 < t.y1 && b.y1 > t.y0)) continue;
       at = { deg, x, y, b }; break;
     }
-    if (!at && rg.r < R0 + 1) at = fallback; // "0 m" is always shown, even if something has to overlap it
+    if (!at && rg.r < R0 + 1) at = fallback; // "0 m" is always shown: with no clear spot left, where it's farthest from any marker
     rg.el.style.display = at ? "" : "none";
     if (at) { rg.deg = at.deg; rg.el.setAttribute("x", at.x.toFixed(2)); rg.el.setAttribute("y", at.y.toFixed(2)); taken.push(at.b); }
   }
@@ -1146,7 +1148,7 @@ function stopHTML(v) {
     <div class="row">${near ? sketch(stop, m, others, pos.acc) : `<svg viewBox="-20 -20 40 40">${here ? `<path class="chk" d="M-10,1 L-3,8 L11,-7"/>` : `<path class="arw" d="M0,-17 L12,11 L0,5 L-12,11 Z"/>`}</svg>`}
     <div class="txt">${where ? `<span class="where">${esc(where)}</span>` : ""}
       <span><i>${rail ? "Train" : v.kind === "bus" ? "Bus" : "Streetcar"}:</i> ${its}</span>
-      <span class="you"><i>You:</i> <u>${you}</u>${here ? "" :
+      <span class="you"><i>You:</i> <u>${you}</u>${here || near ? "" : // (a stop near enough to be sketched needs no route to it)
         ` <a href="https://maps.apple.com/?daddr=${stop.lat},${stop.lon}&dirflg=w" target="_blank" rel="noopener">Maps ↗</a>`}</span></div></div>
     ${ev.map(([c, t]) => `<div class="ev ${c}">${t}</div>`).join("")}</div>`;
 }
