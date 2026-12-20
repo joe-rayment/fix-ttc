@@ -21,7 +21,7 @@ async function boot(name, opts = {}) {
 async function open(name, opts = {}, url = at(name)) {
   const t = await boot(name, opts);
   await t.page.goto(url);
-  if (opts.native) await t.page.evaluate(({ lat, lon }) => railNative.position(lat, lon, 8, Date.now()), scenarios[name]);
+  if (opts.native) await t.page.evaluate(({ lat, lon, acc }) => railNative.position(lat, lon, acc, Date.now()), { ...scenarios[name], acc: 8, ...opts.me }); // me: where you stand, how sure GPS is
   await ready(t.page);
   await t.page.waitForTimeout(300);
   return t;
@@ -178,7 +178,7 @@ test("a short turn that ends before your stop is drawn hollow, and its card says
   const s = await cardOf(t.page, b.i);
   assert.match(s, /Turns back at King before reaching you/);
   assert.match(s, /Doesn't go on to Union Station/);
-  assert.match(s, /Nearest stop: Spadina & Front Streetcar: \d+ m from the stop, turns back before it You: at the stop/);
+  assert.match(s, /Nearest stop: Spadina & Front stop #8123 Streetcar: \d+ m from the stop, turns back before it You: 20 m S/);
   // TTC's arrival predictions don't know about the turn: one for this car at your stop must not be believed
   const eta = await t.page.evaluate(async i => {
     const c = last.top[i], q = `command=predictionsForMultiStops&a=ttc&stops=${c.route}|${c.stop.tag}`;
@@ -592,7 +592,7 @@ const along = seq => seq.slice(1).reduce((m, s, i) => m + gap(seq[i], s), 0); //
 const closest = (seq, p) => seq.reduce((b, s, i) => gap(p, s) < gap(p, seq[b]) ? i : b, 0);
 function stopsOf(name, route, dirTag) { // one direction's stops in travel order, from the recorded route layout
   const fx = require(`./fixtures/${name}.json`), r = JSON.parse(fx[Object.keys(fx).find(u => u.includes(`command=routeConfig&a=ttc&r=${route}&`))].body).route;
-  const at = new Map(r.stop.map(s => [s.tag, { lat: +s.lat, lon: +s.lon, title: s.title }]));
+  const at = new Map(r.stop.map(s => [s.tag, { lat: +s.lat, lon: +s.lon, title: s.title, id: s.stopId, tag: s.tag }]));
   return r.direction.find(d => d.tag === dirTag).stop.map(s => at.get(s.tag)).filter(Boolean);
 }
 // a distance as the card gives it ("230 m", "1.4 km") → metres; the card rounds to 10 m, or 100 m from 1 km
@@ -601,40 +601,282 @@ const reads = (got, want, s) => assert.ok(Math.abs(got - want) <= (want < 1000 ?
 const arrowAt = page => page.$eval("#sheet .dirn .arw", el => +el.getAttribute("transform").match(/rotate\(([-\d.]+)\)/)[1]);
 const turn = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180);
 
-test("a vehicle's card: how far it is from the stop nearest you, how far you are from that stop, and an arrow to it", async () => {
+// a place n metres north and e metres east of p
+const moved = (p, n, e) => ({ lat: p.lat + n / 111132, lon: p.lon + e / (111320 * Math.cos(p.lat * Math.PI / 180)) });
+const eastNorth = (a, b) => ({ e: gap(a, { lat: a.lat, lon: b.lon }) * Math.sign(b.lon - a.lon), n: gap(a, { lat: b.lat, lon: a.lon }) * Math.sign(b.lat - a.lat) });
+const spin = el => +el.getAttribute("transform").match(/rotate\(([-\d.]+)\)/)[1];
+// The card's sketch of the stop, read back as metres east and north of you: where it draws the pole, the route,
+// the poles to rule out and GPS's doubt; which way it says cars run; how far it's turned.
+const sketchOf = page => page.$eval("#sheet .dirn .skw", w => {
+  const sk = w.querySelector("svg"), range = parseFloat(w.dataset.range), k = 40 / range, m = ([x, y]) => ({ e: x / k, n: -y / k });
+  const spin = el => +el.getAttribute("transform").match(/rotate\(([-\d.]+)\)/)[1], put = el => m(el.getAttribute("transform").match(/translate\(([-\d.]+),([-\d.]+)\)/).slice(1).map(Number));
+  const pole = sk.querySelector(".pole"), acc = sk.querySelector(".gps");
+  return { range, turned: spin(sk.querySelector(".turn")), pole: m([+pole.getAttribute("cx"), +pole.getAttribute("cy")]), acc: acc && +acc.getAttribute("r") / k,
+    not: [...sk.querySelectorAll(".not")].map(el => ({ ...put(el), out: el.classList.contains("out") })), way: [...sk.querySelectorAll(".way")].map(el => ({ ...put(el), deg: spin(el) })),
+    track: sk.querySelector(".trk").getAttribute("points").split(" ").map(p => m(p.split(",").map(Number))) };
+});
+const drawnAt = (got, want, what) => assert.ok(Math.hypot(got.e - want.e, got.n - want.n) < 1.5, `${what} is drawn ${got.e.toFixed(1)} m E, ${got.n.toFixed(1)} m N of you; it is ${want.e.toFixed(1)} m E, ${want.n.toFixed(1)} m N`);
+
+test("a vehicle's card: the stop nearest you by number and corner, how far the vehicle and you are from it, and a true-to-scale sketch of it", async () => {
   // two northbound 510s on Spadina: one a stop before the stop nearest you, one a stop past it
   const stops = stopsOf("king-spadina", "510", "510_1_510A"), k = closest(stops, HERE), stop = stops[k];
   const car = (id, s) => ({ id, dirTag: "510_1_510A", heading: "350", lat: String(s.lat), lon: String(s.lon) });
   const t = await open("king-spadina", { native: true, ios: true, edit: addCars("510", car("4687", stops[k - 1]), car("4688", stops[k + 1])) }), p = t.page;
   const coming = await blip(p, "4687"), gone = await blip(p, "4688"), you = gap(HERE, stop), way = brg(HERE, stop);
-  assert.ok(coming && gone && you > 30, "both are among the 5 nearest, and you're not standing at the stop");
+  assert.ok(coming && gone && you > 30 && you < 100, "both are among the 5 nearest; the stop is near, and you're not standing at it");
 
+  // which pole: TTC's number for it, and its corner. The recording agrees: it lies north of King's own stops, and the cars are heading north
+  const king = stopsOf("king-spadina", "504", "504_1_504Cbus").find(s => /^King St West At Spadina Ave/.test(s.title));
+  assert.ok(stop.lat > king.lat && stops[k + 1].lat > stop.lat && /^Spadina Ave At King St West North Side/.test(stop.title), stop.title);
   let s = await cardOf(p, coming.i);
-  assert.match(s, /Nearest stop: Spadina & King /);
+  assert.ok(s.includes(`Nearest stop: Spadina & King stop #${stop.id} · north side of King, past the intersection Streetcar:`), s);
   reads(shown(s, /Streetcar: ([\d.]+) (k?m) from the stop You:/).m, gap(stops[k - 1], stop), s);
-  const mine = shown(s, /You: ([\d.]+) (k?m) (\S+)/);
-  reads(mine.m, you, s);
+  // you: to the metre this near, with how sure GPS is
+  const mine = shown(s, /You: ([\d.]+) (m) (\S+) · ±8 m/);
+  assert.ok(Math.abs(mine.m - you) <= 1, `card says ${mine.m} m, it is ${you.toFixed(1)} m`);
   assert.equal(mine.rest, ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(way / 45) % 8], `north-up, the stop is named by compass point: ${s}`);
-  assert.ok(turn(await arrowAt(p), way) < 2, `north-up, the arrow points ${way.toFixed(0)}°`);
   assert.equal(await p.$eval("#sheet .dirn a", a => a.href), `https://maps.apple.com/?daddr=${stop.lat},${stop.lon}&dirflg=w`);
 
-  // turn so the stop is on your left: the arrow and the words follow the phone
+  // the sketch: everything where it really is, to one scale
+  let sk = await sketchOf(p);
+  assert.ok(sk.range >= you && sk.range <= 2 * you, `the stop is ${you.toFixed(0)} m away; the ring is at ${sk.range} m`);
+  assert.equal(await p.$eval("#sheet .skw", w => getComputedStyle(w, "::after").content), `"${sk.range} m"`, "the ring is labelled with its distance");
+  drawnAt(sk.pole, eastNorth(HERE, stop), "the pole");
+  assert.ok(Math.abs(sk.acc - 8) < 0.5, `GPS said ±8 m; the disc round you is ${sk.acc} m`);
+  for (const j of [k - 1, k, k + 1]) assert.ok(sk.track.some(q => Math.hypot(q.e - eastNorth(HERE, stops[j]).e, q.n - eastNorth(HERE, stops[j]).n) < 1.5), `the route runs through ${stops[j].title}`);
+  assert.ok(turn(sk.way[0].deg, brg(stops[k - 1], stop)) < 2 && turn(sk.way[1].deg, brg(stop, stops[k + 1])) < 2, `the arrowheads run the way the cars do: ${JSON.stringify(sk.way)}`);
+  assert.equal(sk.turned, 0, "north-up");
+
+  // turn so the stop is on your left: the sketch and the words follow the phone
   await p.evaluate(h => railNative.heading(h), (way + 90) % 360); await p.waitForTimeout(700);
-  assert.ok(turn(await arrowAt(p), 270) < 3, `facing ${((way + 90) % 360).toFixed(0)}°, the arrow points left (${await arrowAt(p)})`);
-  assert.match(await sheetText(p), /You: [\d.]+ k?m to your left/);
+  assert.ok(turn(-(await sketchOf(p)).turned, way + 90) < 3, `facing ${((way + 90) % 360).toFixed(0)}°, the sketch is turned to match`);
+  assert.match(await sheetText(p), /You: \d+ m to your left · ±8 m/);
   await p.evaluate(h => railNative.heading(h), way); await p.waitForTimeout(700);
-  assert.ok(turn(await arrowAt(p), 0) < 3, "facing the stop, the arrow points up");
-  assert.match(await sheetText(p), /You: [\d.]+ k?m ahead/);
+  assert.ok(turn(-(await sketchOf(p)).turned, way) < 3, "facing the stop, it's drawn straight up from you");
+  assert.match(await sheetText(p), /You: \d+ m ahead · ±8 m/);
 
   s = await cardOf(p, gone.i);
   assert.match(s, /Moving away/);
   reads(shown(s, /Streetcar: ([\d.]+) (k?m) past the stop You:/).m, gap(stop, stops[k + 1]), s);
 
-  // a replacement bus you can see gets the same two facts
+  // a stop too far to draw to scale is pointed at instead
+  const far = await p.evaluate(() => { const i = last.top.findIndex(v => v.kind === "sc" && v.stop && meters(last.pos, v.stop) > 200); return { i, stop: { lat: last.top[i].stop.lat, lon: last.top[i].stop.lon } }; });
+  s = await cardOf(p, far.i);
+  assert.equal(await p.locator("#sheet .skw").count(), 0, "no sketch");
+  reads(shown(s, /You: ([\d.]+) (k?m) ahead/).m, gap(HERE, far.stop), s);
+  assert.match(s, /You: [\d.]+ k?m \S+( · \d+ min walk)? Maps/);
+  assert.ok(turn(await arrowAt(p), brg(HERE, far.stop) - way) < 3, "the arrow points to it, allowing for the way you face");
+  await p.evaluate(() => railNative.heading(0)); await p.waitForTimeout(700);
+  assert.ok(turn(await arrowAt(p), brg(HERE, far.stop)) < 3, "facing north, it points along the stop's compass bearing");
+
+  // a replacement bus you can see gets the same
   await closeCard(p); await p.locator(".blip[data-b='0']").dispatchEvent("click"); await p.waitForTimeout(200); // (another marker's label lies over it)
-  assert.match(await sheetText(p), /✕ Replacement bus.*Nearest stop: .+ Bus: .+ the stop You: /);
+  assert.match(await sheetText(p), /✕ Replacement bus.*Nearest stop: .+ stop #\d+ .*Bus: .+ the stop You: /);
   assert.deepEqual(t.errors, []);
   await t.ctx.close();
+});
+
+test("\"at the stop\" means within 12 m of its pole: a stop across the intersection doesn't pass for it", async () => {
+  const stops = stopsOf("king-spadina", "510", "510_1_510A"), k = closest(stops, HERE), stop = stops[k];
+  const back = f => String(stop[f] + 0.4 * (stops[k - 1][f] - stop[f])); // a car partway from the stop before
+  const car = { id: "4687", dirTag: "510_1_510A", heading: "350", lat: back("lat"), lon: back("lon") };
+  const standing = async me => {
+    const t = await open("king-spadina", { native: true, ios: true, edit: addCars("510", car), me });
+    const s = await cardOf(t.page, (await blip(t.page, "4687")).i), sk = await sketchOf(t.page);
+    assert.deepEqual(t.errors, []); await t.ctx.close();
+    return { s, sk };
+  };
+  let r = await standing({ ...moved(stop, -6, 0), acc: 5 });
+  assert.match(r.s, /You: ✓ at the stop · 6 m ±5 m/);
+  assert.equal(r.sk.range, 15, "drawn at its closest scale");
+  drawnAt(r.sk.pole, { e: 0, n: 6 }, "the pole");
+  r = await standing({ ...moved(stop, 3, -20), acc: 5 }); // the far kerb
+  assert.match(r.s, /You: 20 m E · ±5 m/);
+  assert.doesNotMatch(r.s, /You: [^·]*at the stop/);
+  r = await standing({ ...moved(stop, -6, 0), acc: 18 }); // near enough, but GPS can't vouch for it
+  assert.match(r.s, /You: about at the stop · 6 m ±18 m/);
+  assert.doesNotMatch(r.s, /✓ at the stop/);
+});
+
+test("the corner is worked out from TTC's name for the stop and the way cars pass it", async () => {
+  const t = await open("king-spadina");
+  const says = (title, arrive, leave = arrive) => t.page.evaluate(([title, arrive, leave]) => cornerOf({ title, arrive, leave }), [title, arrive, leave]);
+  const E = 73.5, W = 253.5, N = 343.5; // Toronto's streets
+  assert.equal(await says("King St West At Spadina Ave East Side", W), "east side of Spadina, before the intersection");
+  assert.equal(await says("King St West At Spadina Ave East Side", E), "east side of Spadina, past the intersection");
+  assert.equal(await says("King St West At Spadina Ave West Side", W), "west side of Spadina, past the intersection");
+  assert.equal(await says("Spadina Ave At King St West North Side - King Station", W, N), "north side of King, past the intersection", "a car that has turned the corner onto Spadina");
+  assert.equal(await says("King St West At Spadina Ave East Side", W, N), "east side of Spadina, before the intersection", "a car about to turn the corner");
+  assert.equal(await says("Queen St East At Yonge St North Side", E), "north side of Yonge", "a side the direction of travel can't place is given as named");
+  assert.equal(await says("King St West At Spadina Ave East Side", null, null), "east side of Spadina", "the end of a line, with no stop before or after");
+  assert.equal(await says("Spadina Ave At Front St West", N), "", "TTC names no side");
+  await done(t);
+});
+
+// ---- is this the right stop? What says so, and what says not ----
+const partway = (a, b, f) => ({ lat: String(a.lat + f * (b.lat - a.lat)), lon: String(a.lon + f * (b.lon - a.lon)) }); // f of the way from a to b
+const carCard = async (page, id) => {
+  const b = await blip(page, id); assert.ok(b, `car ${id} is among the 5 nearest`);
+  await closeCard(page); await page.locator(`.blip[data-i='${b.i}']`).dispatchEvent("click"); await page.waitForTimeout(200); // (another marker's label may lie over it)
+  return sheetText(page);
+};
+const busCard = async (page, id) => {
+  const i = await page.evaluate(id => last.close.findIndex(b => b.id === id), id);
+  await closeCard(page); await page.locator(`.blip[data-b='${i}']`).dispatchEvent("click"); await page.waitForTimeout(200);
+  return sheetText(page);
+};
+
+test("a pole this trip doesn't use is called out, loudest when it's the one you're nearer", async () => {
+  // As recorded: 504 streetcars turn up Spadina and board north of King (#7353); the replacement buses stay on King
+  // and board at King's own stop west of Spadina (#15647). Neither stops at the other's pole.
+  const cars = stopsOf("king-spadina", "504", "504_1_504Acon"), buses = stopsOf("king-spadina", "504", "504_1_504Cbus");
+  const kings = buses.find(s => s.id === "15647"), k = closest(cars, kings), stop = cars[k], kb = buses.indexOf(kings), apart = gap(stop, kings);
+  assert.ok(stop.id === "7353" && !cars.some(s => s.id === "15647") && !buses.some(s => s.id === "7353") && apart > 50 && apart < 150, `the two poles are ${apart.toFixed(0)} m apart`);
+  const car = { id: "4687", dirTag: "504_1_504Acon", heading: "253", ...partway(stop, cars[k - 1], 0.5) }, bus = { id: "8999", dirTag: "504_1_504Cbus", heading: "253", ...partway(kings, buses[kb - 1], 80 / gap(kings, buses[kb - 1])) }; // 80 m short of it
+  const me = { ...moved(kings, 2, 2), acc: 5 }, corner = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(brg(kings, stop) / 45) % 8];
+
+  // you're waiting at King's own stop; a streetcar is coming along King
+  let t = await open("king-spadina", { native: true, ios: true, edit: addCars("504", car, bus), me }), p = t.page;
+  let s = await carCard(p, "4687");
+  assert.ok(s.includes("Nearest stop: Spadina & King stop #7353 · north side of King, past the intersection"), s);
+  reads(shown(s, /You: ([\d.]+) (m) \S+ · ±5 m/).m, gap(me, stop), s);
+  assert.ok(s.includes("You're nearer stop #15647 (King & Spadina), 3 m away. This car doesn't stop there: replacement buses stop there."), s);
+  assert.equal(await p.$eval("#sheet .ev", el => el.className), "ev warn");
+  let sk = await sketchOf(p);
+  drawnAt(sk.pole, eastNorth(me, stop), "the pole it does stop at");
+  assert.equal(sk.not.length, 1); drawnAt(sk.not[0], eastNorth(me, kings), "the ✕ on the pole it doesn't"); assert.equal(sk.not[0].out, false);
+  // this car comes along King and leaves up Spadina: one arrowhead on the way in, pointing in; one on the way out, pointing out
+  const cameBy = brg(cars[k - 1], stop), goesBy = brg(stop, cars[k + 1]), dirOf = (a, b) => Math.atan2(b.e - a.e, b.n - a.n) * 180 / Math.PI;
+  assert.ok(turn(cameBy, goesBy) > 45, `it turns the corner here: arrives heading ${cameBy.toFixed(0)}°, leaves heading ${goesBy.toFixed(0)}°`);
+  assert.ok(turn(sk.way[0].deg, cameBy) < 2 && turn(dirOf(sk.way[0], sk.pole), cameBy) < 3, `the first arrowhead is short of the pole, pointing at it: ${JSON.stringify(sk.way)}`);
+  assert.ok(turn(sk.way[1].deg, goesBy) < 2 && turn(dirOf(sk.pole, sk.way[1]), goesBy) < 3, "the second is beyond the pole, pointing on");
+  // the bus's card, from the same spot: this is its stop, and the streetcars' pole is the one to rule out
+  s = await busCard(p, "8999");
+  assert.ok(s.includes("Nearest stop: King & Spadina stop #15647 · west side of Spadina, past the intersection"), s);
+  assert.ok(s.includes(`You: ✓ at the stop · 3 m ±5 m ✕ Not stop #7353 (Spadina & King), ${Math.round(apart)} m ${corner} of it: 504s to Dundas West Station stop there.`), s);
+  assert.equal(await p.$eval("#sheet .ev", el => el.className), "ev no");
+  sk = await sketchOf(p);
+  const edge = sk.not[0], off = eastNorth(me, stop); // that pole is outside what's drawn: its ✕ sits on the edge, in its direction
+  assert.ok(sk.not.length === 1 && edge.out && sk.range < apart, JSON.stringify(sk.not));
+  assert.ok(turn(Math.atan2(edge.e, edge.n) * 180 / Math.PI, Math.atan2(off.e, off.n) * 180 / Math.PI) < 2 && Math.hypot(edge.e, edge.n) > sk.range, "on the edge, the way the other pole lies");
+  assert.deepEqual(t.errors, []); await t.ctx.close();
+
+  // from halfway between the two poles, a touch nearer the streetcars': told apart, no alarm; the ✕ is on the sketch where King's pole is
+  const between = { ...partway(stop, kings, 0.45), acc: 5 }; between.lat = +between.lat; between.lon = +between.lon;
+  t = await open("king-spadina", { native: true, ios: true, edit: addCars("504", car), me: between }); p = t.page;
+  s = await carCard(p, "4687");
+  assert.ok(s.includes(`Not stop #15647 (King & Spadina), ${Math.round(apart)} m ${["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(brg(stop, kings) / 45) % 8]} of it: replacement buses stop there.`), s);
+  assert.doesNotMatch(s, /You're nearer/);
+  sk = await sketchOf(p); assert.equal(sk.not.length, 1); drawnAt(sk.not[0], eastNorth(between, kings), "the ✕"); assert.equal(sk.not[0].out, false);
+  assert.deepEqual(t.errors, []); await t.ctx.close();
+
+  // no streetcar is on a trip that uses the other pole (they've all been taken off): the bus's card says that instead
+  const none = (url, j) => { const out = addCars("504", bus)(url, j); if (out) out.vehicle = out.vehicle.filter(v => !/^504_1_(504Acon|BRDW)/.test(v.dirTag)); return out; };
+  t = await open("king-spadina", { native: true, ios: true, edit: none, me });
+  s = await busCard(t.page, "8999");
+  assert.ok(s.includes(`Not stop #7353 (Spadina & King), ${Math.round(apart)} m ${corner} of it: no 504 is on a trip that stops there right now.`), s);
+  assert.deepEqual(t.errors, []); await t.ctx.close();
+});
+
+test("TTC's own arrivals for the stop are checked for the car: expected there, or not", async () => {
+  const mine = stopsOf("spadina-front", "510", "510_1_510A"), tag = mine[closest(mine, scenarios["spadina-front"])].tag;
+  const card = async (change, id = "4652") => {
+    const edit = change === undefined ? undefined : (url, j) => { if (!url.includes("predictionsForMultiStops")) return; if (!change) return null; [].concat(j.predictions).filter(p => p.stopTag === tag).forEach(change); return j; };
+    const t = await open("spadina-front", { edit });
+    await t.page.waitForTimeout(500); // (arrivals are asked for once the radar is up)
+    const v = await t.page.evaluate(id => { const i = last.top.findIndex(v => v.id === id), v = last.top[i]; return { i, go: v.toStop, tag: v.stop.tag }; }, id);
+    const s = await cardOf(t.page, v.i);
+    assert.deepEqual(t.errors, []); await t.ctx.close();
+    return { ...v, s };
+  };
+  const others = mins => p => { p.direction = { title: "North", prediction: mins.map((m, n) => ({ vehicle: String(4401 + n), minutes: String(m), dirTag: "510_1_510A" })) }; };
+  const YES = /✓ TTC expects this car at this stop\./, NO = /TTC's arrivals for this stop don't include this car\. It may not stop here\./;
+
+  let r = await card();
+  assert.ok(r.tag === tag && r.go > 100 && r.go < 500, "recorded: car 4652 is a few hundred metres short of your stop");
+  assert.match(r.s, YES); assert.match(r.s, /Reaches Spadina & Front in \d+ min/);
+  // TTC lists other cars for the stop, with room to spare, and not this one
+  r = await card(p => { for (const d of [].concat(p.direction)) d.prediction = [].concat(d.prediction).filter(x => x.vehicle !== "4652"); });
+  assert.match(r.s, NO); assert.doesNotMatch(r.s, YES); assert.match(r.s, /Coming toward you/);
+  r = await card(p => { delete p.direction; p.dirTitleBecauseNoPredictions = "North - 510 Spadina towards Spadina Station"; }); // nothing at all is expected there
+  assert.match(r.s, NO);
+  // its 5 places are taken by cars due sooner than this one could be: says nothing about this one
+  r = await card(others([1, 1, 2, 2, 3]));
+  assert.doesNotMatch(r.s, NO); assert.doesNotMatch(r.s, YES);
+  r = await card(others([1, 2, 3, 4, 20])); // the list runs on to 20 min; this car is two minutes away and not on it
+  assert.match(r.s, NO);
+  r = await card(null); // TTC can't be asked
+  assert.doesNotMatch(r.s, NO); assert.doesNotMatch(r.s, YES);
+  r = await card(undefined, "4423"); // a car that has passed the stop is not expected at it, and that's no warning
+  assert.ok(r.go < 0); assert.doesNotMatch(r.s, NO); assert.doesNotMatch(r.s, YES);
+  r = await card(p => { [].concat(p.direction)[0].prediction.push({ vehicle: "4423", minutes: "45", dirTag: "510_1_510A" }); }, "4423"); // nor is it by being listed for its next time round
+  assert.doesNotMatch(r.s, YES);
+
+  // a card that's already open when TTC answers picks the warning up
+  const drop = (url, j) => { if (!url.includes("predictionsForMultiStops")) return; for (const p of [].concat(j.predictions)) for (const d of [].concat(p.direction || [])) d.prediction = [].concat(d.prediction).filter(x => x.vehicle !== "4652"); return j; };
+  const t = await open("spadina-front", { edit: drop, slow: url => url.includes("predictionsForMultiStops") && 2000 });
+  assert.doesNotMatch(await carCard(t.page, "4652"), NO, "TTC hasn't answered yet");
+  await t.page.waitForFunction(() => /don't include this car/.test(document.querySelector("#sheet").textContent), null, { timeout: 6000 });
+  await done(t);
+});
+
+test("a car well off its route is called out on its card and on those of the cars behind it; rounding a corner between stops is not off route", async () => {
+  // two northbound 510s: one on Spadina short of your stop, one 200 m east of Spadina, where no 510 runs
+  const stops = stopsOf("king-spadina", "510", "510_1_510A"), k = closest(stops, HERE), stop = stops[k];
+  const lost = moved(HERE, -60, 200), car = (id, at) => ({ id, dirTag: "510_1_510A", heading: "350", lat: String(at.lat), lon: String(at.lon) });
+  const t = await open("king-spadina", { edit: addCars("510", { id: "4687", dirTag: "510_1_510A", heading: "350", ...partway(stop, stops[k - 1], 0.4) }, car("4688", lost)) }), p = t.page;
+  let s = await carCard(p, "4688");
+  assert.match(s, /This car is off its route right now\. It may be on a diversion and miss this stop\./);
+  reads(shown(s, /Streetcar: ([\d.]+) (k?m) from the stop You:/).m, gap(lost, stop), s);
+  s = await carCard(p, "4687");
+  reads(shown(s, /Car 4688 on this route is off its route, ([\d.]+) (k?m) from this stop\. There may be a diversion\./).m, gap(lost, stop), s);
+  assert.doesNotMatch(s, /This car is off its route/);
+  assert.deepEqual(t.errors, []); await t.ctx.close();
+  // not evidence about your stop: a car astray on the way back the other way, or one 2 km up the line
+  const far = moved(stop, 2000, 300), v = await open("king-spadina", { edit: addCars("510", { id: "4687", dirTag: "510_1_510A", heading: "350", ...partway(stop, stops[k - 1], 0.4) },
+    { ...car("4688", lost), dirTag: "510_0_510A" }, car("4689", far)) });
+  assert.match(await carCard(v.page, "4688"), /This car is off its route right now/);
+  assert.equal(await v.page.evaluate(async far => alongTo((await routeConfig("510")).dirs.find(d => d.tag === "510_1_510A").all, far, 0), far), null, "the far one is off the route too");
+  assert.doesNotMatch(await carCard(v.page, "4687"), /off its route/);
+  assert.deepEqual(v.errors, []); await v.ctx.close();
+
+  // As recorded: 501s divert by Adelaide and Church. Car 4559 is at that corner, 170 m from the straight line
+  // between the stops either side of it (390 m apart), and exactly on its route.
+  const u = await open("queen-yonge"), div = stopsOf("queen-yonge", "501", "501_0_501Acon");
+  const c = await u.page.evaluate(() => { const i = last.top.findIndex(v => v.id === "4559"), v = last.top[i]; return { i, lat: v.lat, lon: v.lon, go: v.toStop, off: v.offRoute }; });
+  const a = div.findIndex(s => /^Adelaide St West At Yonge/.test(s.title));
+  assert.ok(/^Church St At Queen/.test(div[a + 1].title) && gap(div[a], div[a + 1]) > 350 && gap(c, div[a]) > 200 && gap(c, div[a + 1]) > 200, "it is between the two stops, far from both");
+  assert.ok(c.go != null && c.off === false, JSON.stringify(c));
+  s = await cardOf(u.page, c.i);
+  assert.doesNotMatch(s, /off its route/);
+  assert.match(s, /Streetcar: \d+ m past the stop/);
+  // on a straight stretch there is no corner to allow for: a street 130 m over is off the route
+  const j = div.findIndex(s => /^Queen St East At Jarvis/.test(s.title)), mid = partway(div[j], div[j + 1], 0.5), q = { lat: +mid.lat, lon: +mid.lon };
+  const togo = pts => u.page.evaluate(async pts => {
+    const seq = (await routeConfig("501")).dirs.find(d => d.tag === "501_0_501Acon").all, i = seq.findIndex(s => /^Queen St East At Jarvis/.test(s.title));
+    return pts.map(p => alongTo(seq, p, i + 1));
+  }, pts);
+  const south = m => moved(q, -m * Math.cos(16.5 * Math.PI / 180), m * Math.sin(16.5 * Math.PI / 180)); // square to Queen
+  const [onQueen, kerb, richmond] = await togo([q, south(60), south(130)]);
+  assert.ok(Math.abs(onQueen - gap(q, div[j + 1])) < 5 && kerb != null, `on Queen: ${onQueen} m to go; 60 m off it still counts`);
+  assert.equal(richmond, null, "130 m off a straight stretch is off the route");
+  await done(u);
+});
+
+test("a car on a trip pattern the saved route layout doesn't have: the layout is fetched afresh, once", async () => {
+  const t = await open("king-spadina"), asks = () => t.asked.filter(a => a.url.includes("command=routeConfig&a=ttc&r=510&")).length;
+  const describe = dirTag => t.page.evaluate(async dirTag => {
+    const c = { kind: "sc", id: "4687", route: "510", dirTag, heading: 350, lat: last.pos.lat, lon: last.pos.lon };
+    await describeStreetcars(last.pos, [c]); return c.stop ? c.stop.id : null;
+  }, dirTag);
+  const n = asks();
+  assert.equal(n, 1, "the ping asked for the 510's layout");
+  await t.page.evaluate(() => rcAt.clear()); // as when the layout is a copy saved on an earlier visit
+  assert.ok(await describe("510_1_510A")); assert.equal(asks(), n, "a pattern the saved copy has: nothing to fetch");
+  assert.ok(await describe("510_1_diversion"), "the car is still placed, on the nearest thing to its pattern");
+  assert.equal(asks(), n + 1, "TTC has a pattern this copy lacks: fetched again");
+  assert.ok(await describe("510_1_diversion")); assert.equal(asks(), n + 1, "but not over and over for a pattern TTC doesn't publish");
+  await done(t);
 });
 
 test("the vehicle's distance to your stop is along the track, not as the crow flies", async () => {
@@ -675,7 +917,7 @@ test("the vehicle's distance to your stop is along the track, not as the crow fl
   const left = gap(tr.far, tr.seq[i + 1]) + along(tr.seq.slice(i + 1, tr.b + 1));
   assert.ok(i >= 0 && i < tr.a + 2 && left > 1.5 * gap(tr.far, tr.seq[tr.b]), `it is between ${tr.seq[i] && tr.seq[i].name} and the next station`);
   assert.ok(Math.abs(tr.far.go - left) < 0.01 * left, `${tr.far.go.toFixed(0)} m, by the stations ${left.toFixed(0)} m`);
-  reads(shown(tr.far.says, /Nearest station: Queen Train: ~([\d.]+) (k?m) along the line from the station/).m, left, tr.far.says);
+  reads(shown(tr.far.says, /Nearest station: Queen northbound platform Train: ~([\d.]+) (k?m) along the line from the station/).m, left, tr.far.says);
   await done(u);
 });
 
@@ -685,7 +927,7 @@ test("trains point you to the station, and a train due now is at it", async () =
   assert.ok(trains.some(v => v.coming && v.eta > 0) && trains.some(v => v.eta === 0), "the recording has a train on its way and one at the platform");
   for (const v of trains) {
     const s = await cardOf(t.page, v.i);
-    assert.match(s, /Line \d.*Nearest station: .+ Train: (at the station|~\d[\d.]* k?m .*(from|past) the station) You: (at the station|\d[\d.]* k?m [NESW]{1,2}\b)/);
+    assert.match(s, /Line \d · (\w+)bound.*Nearest station: .+ \1bound platform Train: (at the station|~\d[\d.]* k?m .*(from|past) the station) You: (at the station|\d[\d.]* k?m [NESW]{1,2}\b)/i);
     assert.equal(/At .+ now/.test(s), /Train: at the station/.test(s), `the headline and the distance agree: ${s}`);
   }
   await done(t);

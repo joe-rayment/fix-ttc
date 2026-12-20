@@ -117,16 +117,31 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 .chip.warn{background:#ffb34722;color:var(--warn)}
 .chip.muted{background:#9fb3ab22;color:var(--muted)}
 .busbig{color:var(--warn)}
-.dirn{display:flex;align-items:center;gap:12px;margin-top:12px;padding:10px 12px;border-radius:14px;background:#38e39a12;border:1px solid #38e39a2e}
+.dirn{position:relative;margin-top:12px;padding:10px 12px;border-radius:14px;background:#38e39a12;border:1px solid #38e39a2e}
+.dirn>b{display:block;font-size:16px;margin:0 62px 2px 0}
+.dirn .row{display:flex;align-items:center;gap:12px}
 .dirn svg{flex:none;width:42px;height:42px}
+.skw{flex:none;position:relative;margin:0 0 6px -4px}
+.skw::after{content:attr(data-range);position:absolute;left:0;right:0;bottom:-7px;text-align:center;font-size:10.5px;font-weight:600;color:var(--muted)}
+.dirn svg.sk{display:block;width:88px;height:88px}
+.sk .rim{fill:#06110d80;stroke:var(--sonar-dim);stroke-width:.8;stroke-dasharray:2 2.5}
+.sk .gps{fill:#e8f3ee24}
+.sk .trk{fill:none;stroke:var(--sonar-dim);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.sk .way{fill:var(--sonar)}
+.sk .not{fill:none;stroke:var(--warn);stroke-width:2;stroke-linecap:round}
+.sk .not.out{opacity:.75}
+.sk .pole{fill:var(--sonar);stroke:#06110d;stroke-width:1.5}
+.sk .me{fill:var(--ink);stroke:#06110d;stroke-width:1.2}
+.dirn .ev{margin-top:7px;padding-left:1.35em;text-indent:-1.35em;font-size:13.5px;line-height:1.35;color:var(--muted)}
+.dirn .ev.ok{color:var(--sonar)}
+.dirn .ev.warn{color:var(--warn);font-weight:600}
 .dirn .arw{fill:var(--sonar)}
 .dirn .chk{fill:none;stroke:var(--sonar);stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
 .dirn .txt{flex:1;min-width:0}
-.dirn .txt b{display:block;font-size:16px}
 .dirn .txt span{display:block;font-size:14px;color:var(--muted)}
 .dirn .txt i{font-style:normal;font-weight:600;color:var(--ink)}
 .dirn .txt u{text-decoration:none}
-.dirn a{display:inline-block;color:var(--sonar);font-weight:600;font-size:13px;text-decoration:none;white-space:nowrap;padding:8px 0 8px 4px;margin:-8px 0}
+.dirn a{position:absolute;top:3px;right:12px;color:var(--sonar);font-weight:600;font-size:13px;text-decoration:none;white-space:nowrap;padding:9px 0 9px 12px}
 #info p{margin:0 0 8px;font-size:14px;color:var(--muted);line-height:1.5}
 #info p:first-of-type{margin-top:10px}
 #info .build{font-size:12px;opacity:.7;margin:4px 0 0}
@@ -149,7 +164,7 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
   <div class="sh-head"><div class="sh-title">Rail Sonar</div><button class="x" type="button" data-close aria-label="Close">×</button></div>
   <p>The centre is you. Tap it to ping: the radar line sweeps round once and each vehicle lights up as the line
     reaches it. Tap a dot for details: its number, the stop nearest you on its route, how far it is from that stop
-    (along the track) and how far you are, with an arrow to it. The radar turns with your
+    (along the track) and how far you are. The radar turns with your
     phone, so up is the way you're facing; tap the compass for north-up. The 5 nearest are labelled, others are faint;
     ones off the edge of the screen show their distance.</p>
   <p>Only real streetcars (TTC fleet #4400–4699) and subway/LRT trains are shown. Replacement buses running under streetcar
@@ -157,6 +172,12 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
     vehicle in front of you. Arrows show direction of travel. Solid, glowing dots are coming toward you; hollow rings are moving away.</p>
   <p>A grey ? after the route number: TTC's feed has that streetcar on no trip. It's really there, but it may be out of
     service. Cars parked in a carhouse aren't shown.</p>
+  <p>Is this the right stop? The card gives the stop's number (it's on the pole's sign) and its corner, and within
+    150 m draws it to scale: the white dot is you (the disc round it, and the ± beside your distance, is how sure GPS
+    is), the green dot the pole, the line the route with arrowheads the way cars run. “✓ at the stop” takes
+    being within 12 m of the pole. An amber ✕ is a pole nearby that this
+    trip doesn't use (replacement buses, another branch, a diversion). “TTC expects this car at this stop” means
+    its own arrivals list for that pole has this car on it; a warning means it doesn't, or that a car is off the route.</p>
   <p>A dashed amber ring and ↩&#xFE0E; mark a short turn: TTC has put that car on a trip that ends partway along the route.
     If it turns back before your stop it's drawn hollow. Short turns ordered on the spot show up as soon as dispatch
     reassigns the car, often only a few stops ahead, so ping again before you commit.</p>
@@ -224,18 +245,25 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 // which of a list of places (stops, stations) is nearest p, and how far: { i, m }
 const nearestIdx = (seq, p) => seq.reduce((b, s, i) => { const m = meters(p, s); return m < b.m ? { i, m } : b; }, { i: -1, m: Infinity });
 // Metres still to go along a path (stops or stations, in travel order) from p to the path's k-th place: negative once
-// p is past it, null when p is more than 150 m off the path. Along the track, not as the crow flies: a Line 1 train
-// at Osgoode is 650 m from Queen station but 2.4 km of track away, round by Union.
+// p is past it, null when p is off the path. Along the track, not as the crow flies: a Line 1 train at Osgoode is
+// 650 m from Queen station but 2.4 km of track away, round by Union.
+// The path is only known stop to stop, and between two stops a route can turn a corner. So p is on it when within
+// OFF_M of the straight line between two stops, or of the box those two span on Toronto's street grid (which lies
+// 16.5° off north): every way round the corner is inside that box. Checked against 1,060 live streetcar positions
+// (Dec 2026): by this measure none was over 105 m out (the far end of Exhibition Loop).
+const OFF_M = 120, GRID_COS = Math.cos(16.5 * rad), GRID_SIN = Math.sin(16.5 * rad);
+const outside = (b, p) => Math.max(0, Math.min(0, b) - p, p - Math.max(0, b)); // how far p is outside 0…b
 function alongTo(seq, p, k) {
-  let off = Infinity, at = 0, run = 0, goal = 0;
+  let off = Infinity, line = Infinity, at = 0, run = 0, goal = 0;
   for (let i = 0; i + 1 < seq.length; i++) {
     const [bx, by] = offsetM(seq[i], seq[i + 1]), [px, py] = offsetM(seq[i], p), len = Math.hypot(bx, by);
-    const f = len ? Math.min(1, Math.max(0, (px * bx + py * by) / (len * len))) : 0, m = Math.hypot(px - f * bx, py - f * by);
-    if (m < off) { off = m; at = run + f * len; }
+    const f = len ? Math.min(1, Math.max(0, (px * bx + py * by) / (len * len))) : 0, l = Math.hypot(px - f * bx, py - f * by);
+    const m = Math.min(l, Math.hypot(outside(bx * GRID_COS + by * GRID_SIN, px * GRID_COS + py * GRID_SIN), outside(by * GRID_COS - bx * GRID_SIN, py * GRID_COS - px * GRID_SIN)));
+    if (m < off || (m === off && l < line)) { off = m; line = l; at = run + f * len; }
     run += len;
     if (i + 1 === k) goal = run;
   }
-  return off <= 150 ? goal - at : null;
+  return off <= OFF_M ? goal - at : null;
 }
 // "Spadina Ave At King St West North Side - King Station" → "Spadina & King"
 const shortStop = t => String(t).replace(/\s+-\s+.*$/, "").replace(/\s+(North|South|East|West)\s+Side$/i, "")
@@ -423,11 +451,14 @@ function streetcarRoutes() {
   });
 }
 // Every trip pattern on the route, including those TTC hides from its own maps: short turns are among them.
-const rcMem = new Map();
-function routeConfig(tag) {
-  if (!rcMem.has(tag)) rcMem.set(tag, store("rc.v4." + tag, 6 * 3600e3, async () => {
+// Kept for 6 hours. fresh: fetch it again now (a car is on a pattern this copy doesn't have: TTC has changed the route).
+const rcMem = new Map(), rcAt = new Map(); // rcAt: when each was last fetched from TTC by this page
+function routeConfig(tag, fresh) {
+  if (fresh) { rcMem.delete(tag); disk.set("rc.v5." + tag, null); }
+  if (!rcMem.has(tag)) rcMem.set(tag, store("rc.v5." + tag, 6 * 3600e3, async () => {
     const r = (await umo(`command=routeConfig&a=ttc&r=${encodeURIComponent(tag)}&terse&verbose`)).route;
-    const stops = {}; arr(r.stop).forEach(s => { stops[s.tag] = [+s.lat, +s.lon, s.title]; }); // kept compact: this is what's stored
+    rcAt.set(tag, Date.now());
+    const stops = {}; arr(r.stop).forEach(s => { stops[s.tag] = [+s.lat, +s.lon, s.title, s.stopId]; }); // kept compact: this is what's stored
     return {
       title: String(r.title || tag).replace(/^(\d+)-/, "$1 "), stops,
       dirs: arr(r.direction).map(d => ({ tag: d.tag, name: d.name, title: d.title, ui: String(d.useForUI) === "true",
@@ -436,7 +467,7 @@ function routeConfig(tag) {
   }).then(raw => ({
     title: raw.title,
     dirs: raw.dirs.filter(d => d.seq.length > 1).map(d => {
-      const all = d.seq.map(tag => { const [lat, lon, title] = raw.stops[tag]; return { tag, lat, lon, title }; });
+      const all = d.seq.map(tag => { const [lat, lon, title, id] = raw.stops[tag]; return { tag, lat, lon, title, id }; }); // id: the stop number on its pole
       return {
         tag: d.tag, idx: String(d.tag).split("_")[1], name: d.name, ui: d.ui, all, end: all[all.length - 1],
         dest: (String(d.title).match(/towards (.+)$/) || [])[1] || "",
@@ -512,10 +543,43 @@ async function streetcars(pos, feed = streetcarFeed()) {
   return { cars: [...cars.values()], buses: [...buses.values()] };
 }
 
+// Other places this route boards that a trip on pattern P doesn't use, near its stop or near you: another pattern's
+// stop (a short turn's loop, a diversion's temporary stop, the regular stop while cars divert) or the replacement
+// buses'. These are the poles you could be waiting at by mistake. who: what does stop there.
+const OTHER_M = 150, OTHER_YOU_M = 80;
+function otherStops(rc, route, P, stop, pos, fleet) {
+  const mine = new Set(P.all.map(s => s.tag.replace(/_ar$/, ""))), out = [];
+  for (const d of rc.dirs) if (d !== P && d.idx === P.idx) for (const x of d.stops) {
+    if (meters(stop, x) > OTHER_M && meters(pos, x) > OTHER_YOU_M) continue;
+    if (mine.has(x.tag.replace(/_ar$/, "")) || P.all.some(y => meters(x, y) < 15)) continue; // (the same spot as one of its own is not another place)
+    let o = out.find(o => meters(o, x) < 12); if (!o) out.push(o = { ...x, by: [] });
+    o.by.push(d);
+  }
+  return out.map(({ by, ...o }) => {
+    const rail = by.filter(d => !d.bus), dests = [...new Set(rail.map(d => d.dest).filter(t => t && t !== P.dest))];
+    return { ...o, who: !rail.length ? "replacement buses stop there"
+      : !fleet.some(f => f.route === route && rail.some(d => d.tag === f.dirTag)) ? `no ${route} is on a trip that stops there right now`
+      : dests.length ? `${route}s to ${dests.join(" or ")} stop there` : `other ${route} trips stop there` };
+  });
+}
+// the stop before (step -1) or after (+1) the k-th that is somewhere else: which way cars come to it and leave it
+const apart = (all, k, step) => { for (let i = k + step; all[i]; i += step) if (meters(all[i], all[k]) > 30) return all[i]; };
 // What the route's layout says about each car: where it's headed, whether it turns back early, and the stop nearest
-// you on its way (how far along the route is the car from it? still coming to it, or already past?).
+// you on its way: where exactly that is, how far along the route the car is from it, still coming to it or past it.
+const RC_AGAIN_MS = 10 * 60e3, ASTRAY_M = 1500;
 async function describeStreetcars(pos, list, fleet = list) {
-  const cfg = new Map(await Promise.all([...new Set(list.map(c => c.route))].map(async r => [r, await routeConfig(r).catch(() => null)])));
+  const cfg = new Map(await Promise.all([...new Set(list.map(c => c.route))].map(async r => {
+    let rc = await routeConfig(r).catch(() => null);
+    // a car on a trip pattern this copy of the layout doesn't have: TTC has changed the route since (a diversion?)
+    if (rc && Date.now() - (rcAt.get(r) || 0) > RC_AGAIN_MS && list.some(c => c.route === r && c.dirTag && !rc.dirs.some(d => d.tag === c.dirTag)))
+      rc = await routeConfig(r, true).catch(() => rc);
+    return [r, rc];
+  })));
+  // Cars that are on a trip but well off its path right now: each is a diversion you can see happening.
+  const strays = new Map(), astray = r => strays.get(r) || strays.set(r, fleet.filter(f => {
+    const d = f.route === r && f.dirTag && cfg.get(r).dirs.find(d => d.tag === f.dirTag);
+    return d && alongTo(d.all, f, 0) == null;
+  })).get(r);
   for (const c of list) {
     const rc = cfg.get(c.route), idx = String(c.dirTag).split("_")[1];
     const dir = rc && c.dirTag && (rc.dirs.find(d => d.tag === c.dirTag) || rc.dirs.find(d => d.idx === idx && !d.bus) || rc.dirs.find(d => d.idx === idx));
@@ -523,25 +587,41 @@ async function describeStreetcars(pos, list, fleet = list) {
     if (dir) { c.dirName = dir.name; c.dest = dir.dest; c.turn = shortTurn(rc, c.route, dir, fleet, pos); }
     c.approaching = c.heading == null ? null : angDiff(c.heading, bearing(c, pos)) < 90;
     // (a car that turns back before reaching you is measured to your stop on the usual trip, which its own doesn't have)
-    const { stops } = (dir && c.turn && c.turn.beforeYou && usualPattern(rc, c.route, dir.idx, fleet)) || dir || {};
-    if (!stops || !stops.length) continue;
+    const P = (dir && c.turn && c.turn.beforeYou && usualPattern(rc, c.route, dir.idx, fleet)) || dir, stops = P ? P.stops : [];
+    if (!stops.length) continue;
     const yours = nearestIdx(stops, pos), its = nearestIdx(stops, c), stop = stops[yours.i], next = stops[yours.i + 1];
-    c.stop = { ...stop, ...yours }; c.toStop = alongTo(stops, c, yours.i);
+    const k = P.all.indexOf(stop), from = apart(P.all, k, -1), to = apart(P.all, k, 1);
+    const stray = astray(c.route).filter(f => String(f.dirTag).split("_")[1] === P.idx && meters(f, stop) <= ASTRAY_M)
+      .sort((a, b) => meters(a, stop) - meters(b, stop))[0];
+    c.stop = { ...stop, ...yours, others: otherStops(rc, c.route, P, stop, pos, fleet),
+      arrive: from ? bearing(from, stop) : to ? bearing(stop, to) : null, leave: to ? bearing(stop, to) : from ? bearing(from, stop) : null, // which way cars are heading as they reach it and go on
+      track: P.all.slice(Math.max(0, k - 3), k + 4).map(s => [s.lat, s.lon]), stray: stray && { id: stray.id, m: meters(stray, stop) } };
+    c.toStop = alongTo(stops, c, yours.i);
+    c.offRoute = dir.tag === c.dirTag && alongTo(dir.all, c, 0) == null;
     // route order beats compass heading on loops/detours; same nearest stop → past it if nearer the next stop
     if (its.m < 400) c.approaching = its.i < yours.i || (its.i === yours.i && !(next && meters(c, next) < meters(stop, next)));
   }
 }
-// When each car reaches that stop, by TTC's predictions. The radar is drawn without waiting for these. → true if any came.
+// When each car reaches that stop, by TTC's predictions. The radar is drawn without waiting for these. → true if any news.
+// They also say whether TTC expects the car at that stop at all (c.listed). TTC lists the next 5 arrivals each way,
+// and a car on a normal trip is on the list of the stops ahead of it 99 times in 100: one that isn't, when the list
+// has room for it or runs past when it could arrive, is a car TTC's own system doesn't expect there.
+const LISTED_M = 2000;
 async function streetcarEtas(list) {
   const cars = list.filter(c => c.kind === "sc" && c.stop && !(c.turn && c.turn.beforeYou)), keys = [...new Set(cars.map(c => `${c.route}|${c.stop.tag}`))].sort(); // (sorted: same stops, same question)
   if (!keys.length) return false;
   const ask = ks => { const q = "command=predictionsForMultiStops&a=ttc&" + ks.map(k => `stops=${k}`).join("&"); return once(q, () => umo(q)).then(j => arr(j.predictions)); };
   const preds = await ask(keys).catch(() => Promise.all(keys.map(k => ask([k]).catch(() => []))).then(all => all.flat()));
   let any = false;
-  for (const p of preds) for (const dir of arr(p.direction)) for (const pr of arr(dir.prediction)) {
-    const c = cars.find(x => x.id === pr.vehicle && x.route === p.routeTag && x.stop.tag === p.stopTag), m = +pr.minutes;
-    // a car can appear twice (this pass + its next round trip): keep the soonest, and only if plausible for the distance
-    if (c && (c.eta == null || m < c.eta) && m <= meters(c, c.stop) / 100 + 10) { c.eta = m; c.approaching = true; any = true; }
+  for (const p of preds) {
+    const here = cars.filter(c => c.route === p.routeTag && c.stop.tag === p.stopTag), groups = arr(p.direction).map(d => arr(d.prediction)), all = groups.flat();
+    for (const pr of all) {
+      const c = here.find(x => x.id === pr.vehicle), m = +pr.minutes;
+      // a car can appear twice (this pass + its next round trip): keep the soonest, and only if plausible for the distance
+      if (c && (c.eta == null || m < c.eta) && m <= meters(c, c.stop) / 100 + 10) { c.eta = m; c.approaching = c.listed = any = true; }
+    }
+    const room = !groups.some(g => g.length >= 5), reach = Math.max(0, ...all.map(pr => +pr.minutes));
+    for (const c of here) if (!c.listed && c.toStop > AT_STOP_M && c.toStop <= LISTED_M && (room || reach >= c.toStop / 100 + 10)) { c.listed = false; any = true; }
   }
   return any;
 }
@@ -584,7 +664,7 @@ async function trainsOn(pos, L, seq) { // one line, one direction; null if TTC c
       kind: "train", line: L.line, ...p, d: meters(pos, p), heading: bearing(a, b),
       routeName: `Line ${L.line}`, dirName: dm ? dm[1] : "", dest: dm ? dm[2] : seq[seq.length - 1].name,
       approaching: toYou > -0.3, eta: toYou > -0.3 ? Math.max(0, Math.round(toYou)) : null,
-      stop: { title: yours.name, lat: yours.lat, lon: yours.lon }, toStop: alongTo(seq, p, k0), color: L.color, text: L.text,
+      stop: { title: yours.name, lat: yours.lat, lon: yours.lon, platform: dm ? dm[1].toLowerCase() : "" }, toStop: alongTo(seq, p, k0), color: L.color, text: L.text,
     };
   });
 }
@@ -605,7 +685,8 @@ async function gather(pos, feed) {
   const d5 = all.length >= SHOW ? all[SHOW - 1].d : Infinity;
   all = all.concat(await trainsOf(l => l.near > NEAR_LINE && l.near - 1500 < d5).catch(() => [])).sort(byDist);
   const top = all.slice(0, SHOW), buses = sc ? sc.buses.sort(byDist) : [], close = buses.filter(b => b.d <= VERIFY_M);
-  await Promise.all([describeStreetcars(pos, top.filter(v => v.kind === "sc"), sc ? sc.cars : []), describeStreetcars(pos, close)].map(p => p.catch(() => {})));
+  const fleet = sc ? sc.cars : [];
+  await Promise.all([describeStreetcars(pos, top.filter(v => v.kind === "sc"), fleet), describeStreetcars(pos, close, fleet)].map(p => p.catch(() => {})));
   const reach = Math.max(top.length ? top[top.length - 1].d * 1.2 : 0, 500); // replacement buses this near are counted in the status line
   return { pos, top, ctx: all.slice(SHOW), close, meta: { busesNear: buses.filter(b => b.d <= reach).length, scDown: !sc, trDown: !tr } };
 }
@@ -1002,34 +1083,82 @@ function busCard(v) {
     <div class="sh-meta" style="margin-top:6px">TTC is running this bus under streetcar route ${esc(v.route)}. It never counts toward the 5 nearest.</div>${stopHTML(v)}`;
 }
 
-// The stop on its route (its direction) nearest you, or the station: how far the vehicle is from it along the
-// route, how far you are from it, and which way it is.
-const AT_STOP_M = 25;
+// The stop on its route (its direction) nearest you, or the station: exactly where it is, how far the vehicle is
+// from it along the route, how far you are from it, and what says this is (or isn't) where to wait.
+const AT_STOP_M = 25;  // a vehicle this near the stop, or you this near a station, is "at" it
+const POLE_M = 12;     // you this near a stop's pole are "at the stop": stops across an intersection are 30 m+ apart
+const NEAR_M = 150;    // a stop this near is drawn to scale rather than pointed at
+const fmtNear = m => m < 100 ? `${Math.round(m)} m` : fmtDist(m);
+const shortStreet = t => String(t).replace(/\s+(St|Ave|Rd|Blvd|Dr|Cres)\.?(\s+(East|West))?\s*$/i, "");
+// Which corner. TTC names a stop for its street, the cross street, and which side of the cross street it's on
+// ("King St West At Spadina Ave East Side"); the way cars run past it says whether that's before or past the intersection.
+const SIDE = { north: 0, east: 90, south: 180, west: 270 };
+function cornerOf(stop) {
+  const m = String(stop.title).match(/\bat\s+(.+?)\s+(north|south|east|west)\s+side\b/i); if (!m) return "";
+  const side = m[2].toLowerCase(), b = SIDE[side], { arrive, leave } = stop;
+  const past = leave != null && angDiff(leave, b) < 60, before = !past && arrive != null && angDiff(arrive, b + 180) < 60;
+  return `${side} side of ${shortStreet(m[1])}${past || (!before && arrive != null && angDiff(arrive, b) < 60) ? ", past the intersection" : before ? ", before the intersection" : ""}`;
+}
+// The stop at walking scale, drawn true: you in the middle with how sure GPS is of that, the pole, the route with
+// the way cars run along it, and ✕ on poles this trip doesn't use. Turns with the radar (see updateDirections).
+function sketch(stop, m, others, acc) {
+  const range = [15, 25, 40, 60, 80, 100, 150].find(r => r >= m * 1.15) || NEAR_M, k = 40 / range, f = n => n.toFixed(1); // the dashed ring's distance: the stop is inside it
+  const at = p => { const [e, n] = offsetM(last.pos, p); return [e * k, -n * k]; }, [sx, sy] = at(stop);
+  const way = (b, s) => b == null ? "" : `<path class="way" d="M0,-4.5 L4,3.5 L0,1.5 L-4,3.5 Z" transform="translate(${f(sx + s * 13 * Math.sin(b * rad))},${f(sy - s * 13 * Math.cos(b * rad))}) rotate(${f(b)})"/>`;
+  const cross = others.map(o => { // (a pole beyond the ring is marked on the edge, in its direction)
+    const [x, y] = at(o), r = Math.hypot(x, y), out = r > 40, q = out ? 44 / r : 1;
+    return [out, `<path class="not${out ? " out" : ""}" d="M-3.5,-3.5 L3.5,3.5 M3.5,-3.5 L-3.5,3.5" transform="translate(${f(x * q)},${f(y * q)})${out ? " scale(.7)" : ""}"/>`];
+  }), marks = out => cross.filter(c => c[0] === out).map(c => c[1]).join("");
+  return `<span class="skw" data-range="${range} m"><svg class="sk" viewBox="-50 -50 100 100" aria-hidden="true"><defs><clipPath id="skc"><circle r="41"/></clipPath></defs>
+    <circle class="rim" r="40"/><g class="turn"><g clip-path="url(#skc)">${acc ? `<circle class="gps" r="${f(Math.min(41, acc * k))}"/>` : ""}
+      <polyline class="trk" points="${stop.track.map(([lat, lon]) => at({ lat, lon }).map(f).join(",")).join(" ")}"/>${way(stop.arrive, -1)}${way(stop.leave, 1)}
+      ${marks(false)}<circle class="pole" cx="${f(sx)}" cy="${f(sy)}" r="5"/></g>${marks(true)}</g>
+    <circle class="me" r="3"/></svg></span>`;
+}
 function stopHTML(v) {
   const stop = v.stop; if (!stop || stop.lat == null) return "";
-  const rail = v.kind === "train", place = rail ? "station" : "stop", est = rail ? "~" : "", go = v.toStop;
+  const rail = v.kind === "train", place = rail ? "station" : "stop", est = rail ? "~" : "", go = v.toStop, veh = rail ? "train" : v.kind === "bus" ? "bus" : "car";
   const name = rail ? stop.title.replace(/\s+station$/i, "") : shortStop(stop.title);
-  const side = (String(stop.title).match(/\b(north|south|east|west)\s+side\b/i) || [""])[0].toLowerCase();
   const crow = meters(v, stop), round = go != null && Math.abs(go) > 1.2 * crow + 50 ? ` along the ${rail ? "line" : "route"}` : ""; // (said when the track is much the longer way)
   const its = (rail ? v.approaching && v.eta === 0 : go != null && Math.abs(go) <= AT_STOP_M) ? `at the ${place}` // (a train due now is at the platform, wherever in its minute the estimate puts it)
     : go == null ? `${est}${fmtDist(crow)} from the ${place}${v.approaching === false ? ", moving away" : ""}`
     : go < 0 ? `${est}${fmtDist(-go)}${round} past the ${place}`
     : `${est}${fmtDist(go)}${round} from the ${place}${v.turn && v.turn.beforeYou ? ", turns back before it" : ""}`;
-  const m = meters(last.pos, stop), here = m <= AT_STOP_M, walk = Math.max(1, Math.round(m * 1.25 / 80)); // street grid ≈ 1.25 × straight line, 80 m/min
-  return `<div class="dirn" ${here ? "" : `data-brg="${bearing(last.pos, stop).toFixed(1)}" data-m="${m}" data-side="${side}" data-walk="${walk}"`}>
-    <svg viewBox="-20 -20 40 40">${here ? `<path class="chk" d="M-10,1 L-3,8 L11,-7"/>` : `<path class="arw" d="M0,-17 L12,11 L0,5 L-12,11 Z"/>`}</svg>
-    <div class="txt"><b>Nearest ${place}: ${esc(name)}</b>
+  const pos = last.pos, m = meters(pos, stop), near = !rail && !!stop.track && m <= NEAR_M, here = m <= (rail ? AT_STOP_M : POLE_M);
+  const gps = !rail && pos.acc ? `±${fmtAcc(pos.acc)}` : "", walk = Math.max(1, Math.round(m * 1.25 / 80)); // street grid ≈ 1.25 × straight line, 80 m/min
+  const others = (stop.others || []).map(o => ({ ...o, u: meters(pos, o), s: meters(stop, o) })).sort((a, b) => a.u - b.u);
+  const where = rail ? (stop.platform ? `${stop.platform} platform` : "") : [stop.id && `stop #${stop.id}`, cornerOf(stop)].filter(Boolean).join(" · ");
+  const you = rail ? (here ? "at the station" : "")
+    : here ? `${pos.acc > 15 ? "about at the stop" : "✓ at the stop"} · ${[fmtNear(m), gps].filter(Boolean).join(" ")}` : ""; // "6 m ±5 m": how far by GPS, and how sure GPS is
+  // what says this is the place to wait, and what says it isn't
+  const ev = [];
+  for (const o of others.slice(0, 2)) {
+    const lbl = `${o.id ? `stop #${esc(o.id)} ` : ""}(${esc(shortStop(o.title))})`;
+    if (o.u < m && o.u <= 30) ev.push(["warn", `⚠\uFE0E You're nearer ${lbl}, ${fmtNear(o.u)} away. This ${veh} doesn't stop there: ${esc(o.who)}.`]);
+    else if (o.s <= OTHER_M) ev.push(["no", `✕ Not ${lbl}, ${fmtNear(o.s)} ${compass(bearing(stop, o))} of it: ${esc(o.who)}.`]);
+  }
+  if (v.offRoute) ev.push(["warn", `⚠\uFE0E This ${veh} is off its route right now. It may be on a diversion and miss this stop.`]);
+  else if (v.listed === false) ev.push(["warn", `⚠\uFE0E TTC's arrivals for this stop don't include this car. It may not stop here.`]);
+  else if (v.listed) ev.push(["ok", `✓ TTC expects this car at this stop.`]);
+  if (stop.stray && !v.offRoute) ev.push(["warn", `⚠\uFE0E Car ${esc(stop.stray.id)} on this route is off its route, ${fmtDist(stop.stray.m)} from this stop. There may be a diversion.`]); // (not on an off-route car's own card: there it is this car, or beside the point)
+  return `<div class="dirn" ${you ? "" : `data-brg="${bearing(pos, stop).toFixed(1)}" data-d="${near ? fmtNear(m) : fmtDist(m)}" data-tail="${near ? gps : walk > 1 ? `${walk} min walk` : ""}"`}>
+    <b>Nearest ${place}: ${esc(name)}</b>
+    <div class="row">${near ? sketch(stop, m, others, pos.acc) : `<svg viewBox="-20 -20 40 40">${here ? `<path class="chk" d="M-10,1 L-3,8 L11,-7"/>` : `<path class="arw" d="M0,-17 L12,11 L0,5 L-12,11 Z"/>`}</svg>`}
+    <div class="txt">${where ? `<span class="where">${esc(where)}</span>` : ""}
       <span><i>${rail ? "Train" : v.kind === "bus" ? "Bus" : "Streetcar"}:</i> ${its}</span>
-      <span class="you"><i>You:</i> <u>${here ? `at the ${place}${side ? ` · ${side}` : ""}` : ""}</u>${here ? "" :
-        ` <a href="https://maps.apple.com/?daddr=${stop.lat},${stop.lon}&dirflg=w" target="_blank" rel="noopener">Maps ↗</a>`}</span></div></div>`;
+      <span class="you"><i>You:</i> <u>${you}</u>${here ? "" :
+        ` <a href="https://maps.apple.com/?daddr=${stop.lat},${stop.lon}&dirflg=w" target="_blank" rel="noopener">Maps ↗</a>`}</span></div></div>
+    ${ev.map(([c, t]) => `<div class="ev ${c}">${t}</div>`).join("")}</div>`;
 }
 const REL = ["ahead", "ahead-right", "to your right", "behind-right", "behind you", "behind-left", "to your left", "ahead-left"];
-function updateDirections() { // the arrow points where the radar shows the stop: relative to your phone, or north-up
-  const d = document.querySelector("#sheet:not([hidden]) .dirn[data-brg]"); if (!d) return;
-  const brg = +d.dataset.brg, H = dispH, rel = norm(brg - H);
-  d.querySelector(".arw").setAttribute("transform", `rotate(${rel.toFixed(1)})`);
-  const where = headingMode() ? REL[Math.round(rel / 45) % 8] : compass(brg);
-  const txt = [`${fmtDist(+d.dataset.m)} ${where}`, d.dataset.side, +d.dataset.walk > 1 && `${d.dataset.walk} min walk`].filter(Boolean).join(" · ");
+function updateDirections() { // the arrow and the sketch point where the radar shows the stop: relative to your phone, or north-up
+  const d = document.querySelector("#sheet:not([hidden]) .dirn"); if (!d) return;
+  const H = dispH, turn = d.querySelector(".turn"), arw = d.querySelector(".arw");
+  if (turn) turn.setAttribute("transform", `rotate(${(-H).toFixed(1)})`);
+  if (d.dataset.brg == null) return;
+  const brg = +d.dataset.brg, rel = norm(brg - H);
+  if (arw) arw.setAttribute("transform", `rotate(${rel.toFixed(1)})`);
+  const txt = [`${d.dataset.d} ${headingMode() ? REL[Math.round(rel / 45) % 8] : compass(brg)}`, d.dataset.tail].filter(Boolean).join(" · ");
   const sp = d.querySelector(".you u"); if (sp.textContent !== txt) sp.textContent = txt;
 }
 const LEGEND = `<span class="lg"><i class="on"></i><b>coming</b><i class="off"></i><b>moving away</b></span>`;

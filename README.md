@@ -1,6 +1,6 @@
 # Rail Sonar
 
-Full-screen sonar for iPhone. You are the centre; tap it to ping. The **5 nearest real TTC streetcars and subway/LRT trains** appear as dots with direction arrows: solid = coming toward you, hollow = moving away, dashed amber ring + ↩ = short turn (hollow if it turns back before your stop). Tap a dot for route, direction, ETA at your nearest stop, distance, car number, and the stop (or station) on its route nearest you: how far the vehicle is from it along the track, how far you are from it, and an arrow pointing to it. Replacement buses are ignored.
+Full-screen sonar for iPhone. You are the centre; tap it to ping. The **5 nearest real TTC streetcars and subway/LRT trains** appear as dots with direction arrows: solid = coming toward you, hollow = moving away, dashed amber ring + ↩ = short turn (hollow if it turns back before your stop). Tap a dot for route, direction, ETA at your nearest stop, distance, car number, and the stop (or station) on its route nearest you: which pole exactly, how far the vehicle is from it along the track, how far you are from it, and whether TTC's own data says the car will stop there. Replacement buses are ignored.
 
 The radar turns with your phone: up is the way you're facing, so the dots line up with the real streetcars. iOS asks for **Motion & Orientation** access on your first tap (Safari remembers it until it's quit). Tap the compass button for north-up. Heading is corrected for Toronto's ~10° W magnetic declination.
 
@@ -11,9 +11,21 @@ The radar turns with your phone: up is the way you're facing, so the dots line u
 Static page, no server, no API keys. Both feeds allow browser access (CORS).
 
 ## The stop on the card
-Every card names the stop nearest you on that vehicle's route and direction (for a train, the station), and gives two distances:
-- **the vehicle's**, measured along the route from stop to stop, not in a straight line: a Line 1 train at Osgoode bound for Finch is 640 m from Queen station but 1.7 km of track away, round by Union. It reads "from the stop" while the vehicle has yet to reach it, "past the stop" after, "at the stop" within 25 m (a train: when it's due now). When the track is much the longer way the card says "along the route". A car off its route (a diversion) gets the straight-line distance.
-- **yours**, in a straight line, with an arrow that turns with the phone, the walking time, and a Maps link.
+Every card names the stop nearest you on that vehicle's own trip pattern (for a train, the station and platform), and gives two distances:
+- **the vehicle's**, measured along the route from stop to stop, not in a straight line: a Line 1 train at Osgoode bound for Finch is 640 m from Queen station but 1.7 km of track away, round by Union. It reads "from the stop" while the vehicle has yet to reach it, "past the stop" after, "at the stop" within 25 m (a train: when it's due now). When the track is much the longer way the card says "along the route".
+- **yours**, in a straight line. Within 150 m it's to the metre with GPS's own accuracy beside it ("44 m W · ±5 m"); farther, an arrow that turns with the phone and the walking time. Either way a Maps link.
+
+## Is this the right stop?
+Stops move when routes change, and the signs don't always keep up. The card stacks up what can be known:
+- **Which pole.** The stop's number (`stopId`, printed on the pole's sign) and its corner: "north side of King, past the intersection". TTC names a stop for its street, the cross street and the side of the cross street it's on; with the way cars pass it (from the stops before and after on that trip) that says whether they stop before or past the intersection. All 36 opposite-side pairs in the streetcar network's stop list agree with that reading of the names.
+- **A sketch, true to scale**, when the stop is within 150 m: you in the middle (the disc is GPS's accuracy), the pole, the route with arrowheads the way cars run, a dashed ring labelled with its distance. It turns with the radar. The route line runs straight from stop to stop, so it cuts corners.
+- **"✓ at the stop" means within 12 m of the pole**, not 25: the stop across the intersection is 30 m or more away. With GPS worse than ±15 m it says "about at the stop".
+- **Poles this trip doesn't use.** Any stop of the same route and direction, on another trip pattern, within 150 m of the right one or 80 m of you: replacement buses' stops, another branch's, a diversion's. Listed with its number and what does stop there, drawn as an amber ✕, and if you're nearer to it than to the right pole the card says so first.
+- **TTC's own arrivals.** The page already asks TTC when the car reaches that stop. If the car is on that stop's arrivals list: "✓ TTC expects this car at this stop." If the list has room (TTC gives 5 per direction) or runs past when the car could arrive, and the car isn't on it: a warning. Sampled live, a streetcar was on the list of the stops just ahead of it 133 times in 134.
+- **Cars off the route.** A car more than 120 m from its own pattern (allowing for corners between stops) is called out on its card, and on the cards of other cars on that route and direction within 1.5 km of your stop: a diversion you can see happening. Over 1,060 live streetcar positions none in service was more than 105 m out.
+- **Fresh patterns.** Route layouts are kept 6 hours, but a car on a pattern the saved copy doesn't have makes the page fetch it again.
+
+Not covered: TTC's service alerts (the alerts feeds send no CORS header, so a web page can't read them), and a diversion that TTC's vehicle feed shows no sign of yet.
 
 A car that turns back before reaching you is measured to your stop on the usual trip, and the card says it "turns back before it".
 
