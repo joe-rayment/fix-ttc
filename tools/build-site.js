@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Builds the site that GitHub Pages serves (and the iPhone app loads): copies web/ to _site/ and stamps
-// the build (commit · date) into the page, with a cache-busting version on rail-lines.js.
+// Builds the site that GitHub Pages serves (and the iPhone app loads): copies web/ to _site/, stamps the build
+// (commit · date) into the page and puts the rail data (rail-lines.js) inside it, so the page is one request.
 const fs = require("fs"), path = require("path"), { execSync } = require("child_process");
 const root = path.join(__dirname, ".."), src = path.join(root, "web"), out = path.join(root, "_site");
 let sha = process.env.GITHUB_SHA || "";
@@ -10,13 +10,15 @@ const date = new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto
 
 fs.rmSync(out, { recursive: true, force: true });
 fs.cpSync(src, out, { recursive: true });
-const file = path.join(out, "index.html");
+const file = path.join(out, "index.html"), railFile = path.join(out, "rail-lines.js");
+const rail = fs.readFileSync(railFile, "utf8").replace(/^\/\/.*\n/gm, "").trim();
 const html = fs.readFileSync(file, "utf8");
-const stamped = html
+const built = html
   .replace(/<meta name="build" content="[^"]*">/, `<meta name="build" content="${sha} · ${date}">`)
-  .replace(/src="rail-lines\.js"/, `src="rail-lines.js?v=${sha}"`);
-if (!stamped.includes(`content="${sha} · `) || !stamped.includes(`rail-lines.js?v=${sha}`)) throw new Error("build stamp markers not found in web/index.html");
-fs.writeFileSync(file, stamped);
+  .replace('<script src="rail-lines.js"></script>', () => `<script>${rail}</script>`);
+if (!built.includes(`content="${sha} · `) || !built.includes(rail) || rail.includes("</script")) throw new Error("build markers not found in web/index.html");
+fs.writeFileSync(file, built);
+fs.rmSync(railFile);
 // the site briefly lived at /web/; send old bookmarks and Home Screen icons to the root
 fs.mkdirSync(path.join(out, "web"));
 fs.writeFileSync(path.join(out, "web", "index.html"), `<!doctype html><meta charset="utf-8"><title>Rail Sonar</title>

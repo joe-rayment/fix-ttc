@@ -12,10 +12,14 @@ after(async () => { await browser.close(); site.close(); });
 
 const at = (name, extra = "&fixed") => `${site.url}?lat=${scenarios[name].lat}&lon=${scenarios[name].lon}${extra}`;
 
+// a phone with a scenario's recorded feeds behind it; nothing opened yet
+async function boot(name, opts = {}) {
+  const t = await phone(browser, opts);
+  return Object.assign(t, await replay(t.page, name, opts));
+}
 // opens the radar at a scenario and waits for the ping to land
 async function open(name, opts = {}, url = at(name)) {
-  const t = await phone(browser, opts);
-  t.missing = await replay(t.page, name, opts.edit);
+  const t = await boot(name, opts);
   await t.page.goto(url);
   if (opts.native) await t.page.evaluate(({ lat, lon }) => railNative.position(lat, lon, 8, Date.now()), scenarios[name]);
   await ready(t.page);
@@ -28,17 +32,31 @@ function done(t) {
   return t.ctx.close();
 }
 const sheetText = page => page.$eval("#sheet", el => el.hidden ? "" : el.textContent.replace(/\s+/g, " ").trim());
+const closeCard = async page => { if (!(await page.$eval("#sheet", el => el.hidden))) { await tapEl(page, "#sheet [data-close]"); await page.waitForTimeout(300); } };
+// taps the i-th nearest marker and returns what its card says
+async function cardOf(page, i) {
+  await closeCard(page);
+  await tapEl(page, `.blip[data-i="${i}"]`);
+  await page.waitForTimeout(200);
+  return sheetText(page);
+}
+// turns the phone to a compass heading (magnetic, as iOS Safari reports it) and lets the radar settle
+async function face(page, h) {
+  for (let k = 0; k < 25; k++) { await page.evaluate(h => __compass(h), h); await page.waitForTimeout(15); }
+  await page.waitForTimeout(450);
+}
 
-test("build is stamped and serves every web file", () => {
+test("build is stamped, carries the rail data in the page and serves every web file", () => {
   const html = fs.readFileSync(path.join(SITE, "index.html"), "utf8");
   assert.match(html, /<meta name="build" content="[0-9a-f]{7} · \d{4}-\d{2}-\d{2}">/);
-  assert.match(html, /src="rail-lines\.js\?v=[0-9a-f]{7}"/);
-  for (const f of ["rail-lines.js", "manifest.webmanifest", "icon-180.png", "icon-512.png", "web/index.html"]) assert.ok(fs.existsSync(path.join(SITE, f)), f);
+  assert.match(html, /<script>window\.RAIL_LINES = \{"1":/);
+  assert.doesNotMatch(html, /<script[^>]+src=/, "the page loads no other script");
+  for (const f of ["manifest.webmanifest", "icon-180.png", "icon-512.png", "web/index.html"]) assert.ok(fs.existsSync(path.join(SITE, f)), f);
 });
 
 test("rail data covers Lines 1, 2, 4, 5 and 6", () => {
   const window = {};
-  new Function("window", fs.readFileSync(path.join(SITE, "rail-lines.js"), "utf8"))(window);
+  new Function("window", fs.readFileSync(path.join(__dirname, "..", "web", "rail-lines.js"), "utf8"))(window);
   assert.deepEqual(Object.keys(window.RAIL_LINES).sort(), ["1", "2", "4", "5", "6"]);
   for (const L of Object.values(window.RAIL_LINES)) assert.ok(L.dirs.length === 2 && L.dirs.every(d => d.length > 1));
 });
@@ -141,10 +159,7 @@ test("a short-turning streetcar is marked ↩ and its card says where it turns b
   assert.match(b.aria, /short turn at Queens Quay, coming toward you/);
   assert.match(b.hint, /short turn/);
   assert.ok(b.hintFits, "legend fits on one line");
-  if (!(await t.page.$eval("#sheet", el => el.hidden))) await tapEl(t.page, "#sheet [data-close]");
-  await tapEl(t.page, `.blip[data-i="${b.i}"]`);
-  await t.page.waitForTimeout(200);
-  const s = await sheetText(t.page);
+  const s = await cardOf(t.page, b.i);
   assert.match(s, /↩︎? Short turn/);
   assert.match(s, /Turns back at Queens Quay\. Doesn't go on to Union Station\./);
   assert.match(s, /Walk to |You're at the /, "it still reaches you, so it says where to catch it");
@@ -160,10 +175,7 @@ test("a short turn that ends before your stop is drawn hollow, with no walking d
   assert.deepEqual(b.turn, { at: "King", usual: "Union Station", beforeYou: true });
   assert.ok(b.ring && b.away, JSON.stringify(b));
   assert.match(b.aria, /turns back before reaching you/);
-  if (!(await t.page.$eval("#sheet", el => el.hidden))) await tapEl(t.page, "#sheet [data-close]");
-  await tapEl(t.page, `.blip[data-i="${b.i}"]`);
-  await t.page.waitForTimeout(200);
-  const s = await sheetText(t.page);
+  const s = await cardOf(t.page, b.i);
   assert.match(s, /Turns back at King before reaching you/);
   assert.match(s, /Doesn't go on to Union Station/);
   assert.doesNotMatch(s, /Walk to|You're at the/);
@@ -178,10 +190,7 @@ test("a streetcar TTC has on no trip is still shown, marked ?", async () => {
   assert.ok(b, "car with no trip is among the 5 nearest");
   assert.match(b.label, /^510\?/);
   assert.match(b.aria, /no trip in TTC's feed/);
-  if (!(await t.page.$eval("#sheet", el => el.hidden))) await tapEl(t.page, "#sheet [data-close]");
-  await tapEl(t.page, `.blip[data-i="${b.i}"]`);
-  await t.page.waitForTimeout(200);
-  const s = await sheetText(t.page);
+  const s = await cardOf(t.page, b.i);
   assert.match(s, /✓ Streetcar No trip car 4692/);
   assert.match(s, /no destination or arrival time/);
   assert.deepEqual(t.errors, []);
@@ -255,7 +264,6 @@ function ringsTrue(R, where, { crowded = false } = {}) {
     if (!crowded) for (const l of R.labels) assert.ok(Math.hypot(it.x - l.cx, it.y - l.cy) > 12, `${where}: ring label ${l.text} is under marker ${it.id}`);
   }
 }
-const closeCard = async page => { if (!(await page.$eval("#sheet", el => el.hidden))) { await tapEl(page, "#sheet [data-close]"); await page.waitForTimeout(300); } };
 
 for (const device of ["iPhone 13", "iPhone SE"]) {
   test(`${device}: a streetcar passing right beside you sits on the 0 m ring`, async () => {
@@ -286,8 +294,7 @@ test("ring labels are exact on every screen, card open or closed, north-up or tu
     await tapEl(t.page, ".blip[data-i='4']"); await t.page.waitForTimeout(300); // farthest of the five, card open
     ringsTrue(await radarRead(t.page), `${device} ${name}, card open`);
     for (const h of [100, 215, 330]) { // turn with the phone: markers swing round, some under the card
-      for (let k = 0; k < 25; k++) { await t.page.evaluate(h => __compass(h), h); await t.page.waitForTimeout(15); }
-      await t.page.waitForTimeout(450);
+      await face(t.page, h);
       ringsTrue(await radarRead(t.page), `${device} ${name}, card open, facing ${h}°`);
     }
     await done(t);
@@ -303,7 +310,7 @@ test("too little room (short screen, tall card): markers move round their own ri
     const t = await open(name, { device: "iPhone SE", viewport: { width: 320, height: 480 }, ios: true });
     const n = await t.page.locator(".blip[data-i]").count();
     for (const h of [null, 140]) { // north-up, then turning with the phone
-      if (h != null) { for (let k = 0; k < 25; k++) { await t.page.evaluate(h => __compass(h), h); await t.page.waitForTimeout(15); } await t.page.waitForTimeout(450); }
+      if (h != null) await face(t.page, h);
       for (let i = 0; i < n; i++) {
         await closeCard(t.page);
         await tapEl(t.page, `.blip[data-i="${i}"]`); await t.page.waitForTimeout(250);
@@ -367,8 +374,7 @@ test("every marker is labelled with its distance", async () => {
 // A phone's first answer to "where am I" is often a rough Wi-Fi/cell guess that sharpens over a second or two.
 const HERE = scenarios["king-spadina"], OFF = 0.008; // 0.008° of latitude ≈ 890 m
 async function openLive(fixes) {
-  const t = await phone(browser, { fixes });
-  t.missing = await replay(t.page, "king-spadina");
+  const t = await boot("king-spadina", { fixes });
   await t.page.goto(site.url);
   await t.page.waitForSelector("#ping");
   t.t0 = Date.now();
@@ -381,9 +387,9 @@ const where = page => page.evaluate(() => ({ pos: last.pos, status: document.que
   circle: [...document.querySelectorAll(".acclbl")].map(n => n.textContent).join(), asked: __t.geo,
   where: document.querySelector("#where").textContent.replace(/\s+/g, " ").trim() }));
 
-test("ping waits for GPS instead of using the phone's first rough guess", async () => {
-  const t = await openLive([[50, HERE.lat + OFF, HERE.lon, 900], [800, HERE.lat + 0.001, HERE.lon, 65],
-    [1600, HERE.lat + 0.0003, HERE.lon, 35], [2400, HERE.lat, HERE.lon, 8]]);
+test("ping waits for GPS instead of using the phone's first rough guesses", async () => {
+  const t = await openLive([[50, HERE.lat + OFF, HERE.lon, 900], [800, HERE.lat + 0.002, HERE.lon, 400],
+    [1600, HERE.lat + 0.001, HERE.lon, 200], [2400, HERE.lat, HERE.lon, 8]]);
   const r = await where(t.page);
   assert.deepEqual([r.pos.lat, r.pos.lon, r.pos.acc, r.pos.live], [HERE.lat, HERE.lon, 8, true]);
   assert.ok(t.took >= 2300, `ping landed after ${t.took} ms`);
@@ -400,6 +406,29 @@ test("ping waits for GPS instead of using the phone's first rough guess", async 
   assert.ok(Date.now() - t1 < 2000, `second ping took ${Date.now() - t1} ms`);
   assert.equal((await where(t.page)).asked, 1);
   await done(t);
+});
+
+// While GPS settles, a fix that is already close gets a head start: the feeds are asked about that spot, and the
+// ping proper (same stops, same stations, a moment later) finds the answers waiting.
+const north = m => HERE.lat + m / 110540;
+const nearest = page => page.evaluate(() => last.top.map(v => v.id || `line ${v.line}`).sort());
+test("head start: by the time GPS locks everything has been asked, once, and the radar lands at once", async () => {
+  const t = await openLive([[50, north(2), HERE.lon, 65], [1200, north(1), HERE.lon, 35], [2400, HERE.lat, HERE.lon, 8]]);
+  const urls = t.asked.map(a => a.url), lastAsk = Math.max(...t.asked.map(a => a.t)) - t.t0;
+  assert.equal((await where(t.page)).pos.acc, 8, "drawn from the GPS fix");
+  for (const part of ["vehicleLocations", "ntas.ttc.ca", "routeConfig", "predictionsForMultiStops"]) assert.ok(urls.some(u => u.includes(part)), `asked ${part}`);
+  assert.equal(new Set(urls).size, urls.length, "nothing asked twice");
+  assert.ok(lastAsk < 1900, `last request ${lastAsk} ms in: before GPS locked`);
+  assert.ok(t.took < 2400 + 400, `landed ${t.took} ms in, GPS locked at about 2400`);
+  await t.page.waitForTimeout(300);
+  const want = await nearest(t.page);
+  await done(t);
+  // a head start from the wrong spot (a Wi-Fi fix 110 m off) costs a few wasted requests, nothing else
+  const u = await openLive([[50, north(110), HERE.lon, 65], [1500, HERE.lat, HERE.lon, 8]]);
+  assert.equal((await where(u.page)).pos.acc, 8);
+  assert.deepEqual(await nearest(u.page), want);
+  assert.deepEqual(u.errors, []);
+  await u.ctx.close();
 });
 
 test("no GPS after 5 s: the radar is drawn from the rough fix, says so, and redoes itself when GPS arrives", async () => {
@@ -439,8 +468,7 @@ test("Wi-Fi-grade location (±60 m) is not passed off as good: flagged, with a c
 });
 
 test("a computer has no GPS: its one Wi-Fi fix is used without the long wait, still flagged", async () => {
-  const t = await phone(browser, { device: "Desktop Chrome", fixes: [[50, HERE.lat, HERE.lon, 60]] });
-  t.missing = await replay(t.page, "king-spadina");
+  const t = await boot("king-spadina", { device: "Desktop Chrome", fixes: [[50, HERE.lat, HERE.lon, 60]] });
   await t.page.goto(site.url);
   const t0 = Date.now();
   await t.page.click("#ping");
@@ -451,7 +479,6 @@ test("a computer has no GPS: its one Wi-Fi fix is used without the long wait, st
 });
 
 test("after a ping the radar follows the phone: sharper fixes and your own steps re-centre it, wobble doesn't", async () => {
-  const north = m => HERE.lat + m / 110540;
   const t = await openLive([[50, HERE.lat, HERE.lon, 15], [1500, north(6), HERE.lon, 5], [3200, north(20), HERE.lon, 5],
     [4600, north(26), HERE.lon, 40]]); // last one: a rougher reading of about the same spot
   const state = () => t.page.evaluate(() => ({ pos: last.pos, pingedAt: lastPing, status: document.querySelector("#status").textContent,
@@ -495,8 +522,7 @@ const sweepMiss = (page, sel) => page.evaluate(sel => {
 }, sel);
 
 test("ping: each dot appears as the radar line reaches it; the last ping's dots fade as it passes", async () => {
-  const t = await phone(browser);
-  t.missing = await replay(t.page, "king-spadina");
+  const t = await boot("king-spadina");
   await t.page.goto(at("king-spadina"));
   await ready(t.page);
   const fresh = await sweepMiss(t.page, ".blip[data-i],.blip[data-b]");
@@ -538,9 +564,7 @@ test("tapping a dot opens its card: car number and where to walk", async () => {
     await done(t);
   }
   assert.ok(i >= 0, "a fixture has an approaching streetcar");
-  await tapEl(t.page, `.blip[data-i="${i}"]`);
-  await t.page.waitForTimeout(200);
-  const s = await sheetText(t.page), id = await t.page.evaluate(i => last.top[i].id, i);
+  const s = await cardOf(t.page, i), id = await t.page.evaluate(i => last.top[i].id, i);
   assert.match(s, /✓ Streetcar/);
   assert.ok(s.includes(`car ${id}`), s);
   assert.match(s, /Walk to .+?\d[\d.]* k?m [NESW]{1,2}\b|You're at the /, s);
@@ -551,9 +575,61 @@ test("trains point you to the station", async () => {
   const t = await open("queen-yonge");
   const i = await t.page.evaluate(() => last.top.findIndex(v => v.kind === "train" && v.approaching));
   assert.ok(i >= 0, "fixture has an approaching train");
-  await tapEl(t.page, `.blip[data-i="${i}"]`);
-  await t.page.waitForTimeout(200);
-  assert.match(await sheetText(t.page), /Line \d.*(Walk to .+ Station|You're at the .+ Station)/);
+  assert.match(await cardOf(t.page, i), /Line \d.*(Walk to .+ Station|You're at the .+ Station)/);
+  await done(t);
+});
+
+test("the radar is drawn without waiting for arrival times; they fill in when TTC answers", async () => {
+  const slow = url => url.includes("predictionsForMultiStops") && 2500;
+  const etaIn = page => page.waitForFunction(() => last.top.some(v => v.kind === "sc" && v.eta != null), null, { timeout: 8000 });
+  let t = await open("spadina-front", { slow });
+  const i = await t.page.evaluate(() => last.top.findIndex(v => v.kind === "sc" && v.approaching && v.stop));
+  assert.ok(i >= 0, "fixture has a streetcar coming toward you");
+  assert.match(await cardOf(t.page, i), /Coming toward you/, "drawn, card open, no arrival time yet");
+  await etaIn(t.page); await t.page.waitForTimeout(100);
+  assert.match(await sheetText(t.page), /Reaches .+ in \d+ min|At .+ now/, "the open card picks up the arrival time");
+  await done(t);
+  // a car the route's layout had as past your stop, which TTC then predicts at it, turns from hollow to solid
+  t = await open("queen-yonge", { slow });
+  const away = () => t.page.evaluate(() => Object.fromEntries(last.top.filter(v => v.kind === "sc").map(v =>
+    [v.id, document.querySelector(`.blip[data-i="${last.top.indexOf(v)}"]`).classList.contains("away")])));
+  const before = await away();
+  await etaIn(t.page); await t.page.waitForTimeout(100);
+  const after = await away(), due = await t.page.evaluate(() => last.top.filter(v => v.kind === "sc" && v.eta != null).map(v => v.id));
+  for (const id of due) assert.equal(after[id], false, `${id} is due at your stop, so it's drawn solid`);
+  assert.ok(due.some(id => before[id]), `fixture has a car that changes: ${JSON.stringify({ before, after, due })}`);
+  await done(t);
+});
+
+test("a feed that can't be reached is named in the status line; the rest still shows", async () => {
+  const down = part => (url => url.includes(part) ? null : undefined);
+  // (requests for stops and stations that only matter without the missing feed aren't recorded, so not done(t))
+  let t = await open("queen-yonge", { edit: down("ntas.ttc.ca") });
+  let r = await t.page.evaluate(() => ({ status: document.querySelector("#status").textContent, kinds: last.top.map(v => v.kind) }));
+  assert.match(r.status, /train feed down/);
+  assert.deepEqual(r.kinds, ["sc", "sc", "sc", "sc", "sc"]);
+  assert.deepEqual(t.errors, []); await t.ctx.close();
+  t = await open("queen-yonge", { edit: down("command=vehicleLocations") });
+  r = await t.page.evaluate(() => ({ status: document.querySelector("#status").textContent, kinds: last.top.map(v => v.kind) }));
+  assert.match(r.status, /streetcar feed down/);
+  assert.ok(r.kinds.length && r.kinds.every(k => k === "train"), `${r.kinds}`);
+  assert.deepEqual(t.errors, []); await t.ctx.close();
+});
+
+test("streetcars don't wait for TTC's route list: the routes are built in, and checked against the list", async () => {
+  let t = await open("king-spadina");
+  const r = await t.page.evaluate(async () => ({ ours: [...ROUTES].sort(), ttc: [...await streetcarRoutes()].sort() }));
+  assert.deepEqual(r.ours, r.ttc, "ROUTES in web/index.html no longer matches TTC's route list");
+  const want = await nearest(t.page);
+  await done(t);
+  t = await open("king-spadina", { edit: url => url.includes("command=routeList") ? null : undefined });
+  assert.deepEqual(await nearest(t.page), want, "same radar with the route list unreachable");
+  assert.doesNotMatch(await t.page.textContent("#status"), /feed down/);
+  assert.deepEqual(t.errors, []); await t.ctx.close();
+  const t0 = Date.now();
+  t = await open("king-spadina", { slow: url => url.includes("command=routeList") && 5000 });
+  assert.ok(Date.now() - t0 < 3000, `with the route list 5 s late the ping took ${Date.now() - t0} ms`);
+  assert.deepEqual(await nearest(t.page), want);
   await done(t);
 });
 
@@ -563,8 +639,7 @@ test("iOS Safari: first tap asks for the compass, then the radar turns with the 
   assert.equal(await p.textContent("#hint"), "Tap anywhere to turn on the compass");
   await tapEl(p, ".blip[data-i='0']");
   assert.equal(await p.evaluate(() => __t.perm), 1, "permission requested on first tap");
-  for (let k = 0; k < 30; k++) { await p.evaluate(() => __compass(100)); await p.waitForTimeout(20); } // magnetic 100° ≈ true 90° (east)
-  await p.waitForTimeout(500);
+  await face(p, 100); // magnetic 100° ≈ true 90° (east)
   const r = await p.evaluate(() => ({
     headup: document.body.classList.contains("headup"), h: dispH,
     off: view.items.filter(it => !it.rim && !it.edge).map(it => {
@@ -599,8 +674,7 @@ test("iPhone app: location and compass come from the app, no prompts", async () 
 });
 
 test("iPhone app: location turned off says how to fix it", async () => {
-  const t = await phone(browser, { native: true });
-  t.missing = await replay(t.page, "king-spadina");
+  const t = await boot("king-spadina", { native: true });
   await t.page.goto(site.url);
   await t.page.evaluate(() => railNative.denied());
   await t.page.waitForFunction(() => /Location is off/.test(document.querySelector("#status").textContent), null, { timeout: 10000 });

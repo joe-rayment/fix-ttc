@@ -23,6 +23,13 @@ UmoIQ's `routeConfig&verbose` lists every trip pattern on a route, including the
 - **Limits.** Phone GPS is good to about ±5 m in the open and ±10–30 m between tall buildings; it is not metre-accurate. A streetcar's own position is a GPS report about 10 s old (±10–20 m stopped, more when moving), so a car right beside you can read anywhere from "<10 m" to a few tens of metres.
 - **Check it.** ⓘ shows the exact coordinates the radar is centred on, their accuracy and source, with a link to open that spot in Maps. An accuracy of several km means Precise Location is off for Safari Websites (or for the app).
 
+## What a ping waits for
+The time is all network: drawing the radar takes about a millisecond. So a ping asks for as much as it can before it knows where you are, and never asks twice.
+- **Streetcar positions** don't depend on where you are, so every route is requested the moment you ping, while location settles. The route numbers are built in (`ROUTES` in `web/index.html`) so this doesn't wait for TTC's route list; the list is still fetched (kept for a day) to pick up new routes, and a test fails when the two differ.
+- **Head start.** While waiting for GPS, a fix already good to ±150 m is used to fetch trains, route layouts and arrival times for that spot. GPS usually lands on the same stops and stations, so those answers are reused and the radar appears as GPS locks. Nothing from the rough spot is ever drawn.
+- **Arrival times come after the picture.** The radar is drawn as soon as positions and route layouts are in; TTC's stop predictions fill in when they answer (about half a second later). A car the predictions put at your stop can turn from hollow to solid at that point.
+- The page is one request: the build puts the rail data inside it.
+
 ## One codebase, two places
 | | What | Updates |
 |---|---|---|
@@ -32,7 +39,7 @@ UmoIQ's `routeConfig&verbose` lists every trip pattern on a route, including the
 The page detects the app (`window.RAIL_NATIVE`) and takes location/heading from it instead of asking the browser; otherwise the two are identical.
 
 ## Deploy pipeline (GitHub Actions)
-- **`.github/workflows/web.yml`**: on every push/PR touching `web/`, `tests/` or the build: builds `_site/` (stamps the commit + date, shown at the bottom of the ⓘ panel) and runs the end-to-end tests on an emulated iPhone, with TTC feeds replayed from `tests/fixtures/` so results don't depend on live traffic. On `main`, a green run deploys `_site/` to GitHub Pages. A red run deploys nothing.
+- **`.github/workflows/web.yml`**: on every push/PR touching `web/`, `tests/` or the build: builds `_site/` (stamps the commit + date, shown at the bottom of the ⓘ panel, and puts `rail-lines.js` inside the page) and runs the end-to-end tests on an emulated iPhone, with TTC feeds replayed from `tests/fixtures/` so results don't depend on live traffic. On `main`, a green run deploys `_site/` to GitHub Pages. A red run deploys nothing.
 - **`.github/workflows/ios.yml`**: on changes to `ios/`: generates the Xcode project and compiles the app on a macOS runner. Optional TestFlight upload once set up (see [ios/README.md](ios/README.md)).
 
 Pages is set to **Settings → Pages → Source: GitHub Actions** (if it's ever switched back to a branch, the pipeline still tests but skips the deploy with a warning).
@@ -62,4 +69,4 @@ Subway/LRT platform order and run times come from TTC GTFS (`rail-lines.js`). Wh
 curl -L -o gtfs.zip https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/7795b45e-e65a-4465-81fc-c36b9dfff169/resource/cfb6b2b8-6191-41e3-bda1-b175c51148cb/download/opendata_ttc_schedules.zip
 unzip gtfs.zip -d gtfs && python3 tools/build_rail_lines.py gtfs > web/rail-lines.js
 ```
-Streetcar routes/stops are fetched live and cached (6 h).
+Streetcar stops and trip patterns are fetched live and cached (6 h). The streetcar route numbers are built in (`ROUTES` in `web/index.html`); `npm run record` followed by `npm test` says if TTC's list has changed.

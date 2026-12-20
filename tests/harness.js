@@ -27,19 +27,24 @@ function serve(root = SITE) {
 const fixtureFile = name => path.join(FIXTURES, `${name}.json`);
 const loadFixtures = name => JSON.parse(fs.readFileSync(fixtureFile(name), "utf8"));
 
-// Replays recorded feed responses; anything not recorded fails the request and is reported in `missing`.
-// `edit(url, json)` may change a response before the page sees it (e.g. to put a car on a short-turn trip).
-async function replay(page, name, edit) {
-  const fx = loadFixtures(name), missing = [];
-  await page.route(FEEDS, route => {
+// Replays recorded feed responses. Returns { asked, missing }: every feed request the page made ({ url, t }, in
+// order), and the ones with no recording (those fail).
+// edit(url, json) may change a response before the page sees it (e.g. to put a car on a short-turn trip), or
+// return null to have that request fail as if the feed were down. slow(url) may return ms to hold a response back.
+async function replay(page, name, { edit, slow } = {}) {
+  const fx = loadFixtures(name), asked = [], missing = [];
+  const fail = (route, status) => route.fulfill({ status, body: "{}", headers: { "access-control-allow-origin": "*" } });
+  await page.route(FEEDS, async route => {
     const url = route.request().url(), hit = fx[url];
-    if (!hit) { missing.push(url); return route.fulfill({ status: 404, body: "{}", headers: { "access-control-allow-origin": "*" } }); }
+    asked.push({ url, t: Date.now() });
+    if (!hit) { missing.push(url); return fail(route, 404); }
+    const ms = slow && slow(url); if (ms) await new Promise(r => setTimeout(r, ms));
     let body = hit.body;
-    if (edit) { const j = JSON.parse(body), out = edit(url, j); if (out !== undefined) body = JSON.stringify(out); }
+    if (edit) { const out = edit(url, JSON.parse(body)); if (out === null) return fail(route, 503); if (out !== undefined) body = JSON.stringify(out); }
     return route.fulfill({ status: hit.status, body,
       headers: { "content-type": "application/json", "access-control-allow-origin": "*" } });
   });
-  return missing;
+  return { asked, missing };
 }
 
 // Records live feed responses for a scenario (used by tests/record.js).

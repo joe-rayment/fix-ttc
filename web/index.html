@@ -15,6 +15,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://ntas.ttc.ca" crossorigin><!-- first asked once you're located: have the connection open by then -->
 <style>
 :root{
   --bg:#06110d;--ink:#e8f3ee;--muted:#86a397;--rule:#1c3a30;--sonar:#38e39a;--sonar-dim:#1f7d56;
@@ -63,6 +64,11 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 #hint{position:absolute;left:0;right:0;bottom:calc(var(--sb) + 18px);text-align:center;font-size:13px;color:var(--muted);
   pointer-events:none;transition:opacity .3s;white-space:nowrap}
 .sheet-open #hint{opacity:0}
+.lg i{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 5px 0 0;vertical-align:-.5px}
+.lg .on{background:var(--ink);box-shadow:0 0 0 3px #e8f3ee33}
+.lg .off{border:2px solid var(--ink);width:10px;height:10px;opacity:.85}
+.lg .st{border:2px dashed var(--warn);width:10px;height:10px}
+.lg b{font-weight:400;margin-right:14px}
 
 .ring{fill:none;stroke:var(--sonar-dim);stroke-width:1}
 .ring.zero{stroke:var(--sonar);stroke-opacity:.55;stroke-width:1.2}
@@ -71,26 +77,19 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 .north{fill:var(--sonar);font:800 13px -apple-system,system-ui,sans-serif}
 .acc{fill:#ffb3470d;stroke:var(--warn);stroke-opacity:.6;stroke-width:1.2;stroke-dasharray:2 5;stroke-linecap:round}
 .acclbl{fill:var(--warn);opacity:.85;font:600 11px -apple-system,system-ui,sans-serif;paint-order:stroke;stroke:#0a1d16;stroke-width:3px}
+.ctx{fill-opacity:.35;pointer-events:none}
 #ghosts{pointer-events:none}
 .blip{cursor:pointer}
-.away .vis{opacity:.85}
-.away .bliplbl{fill:#9fb3ab;font-weight:600}
 .halo{opacity:.22}
-.lg i{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 5px 0 0;vertical-align:-.5px}
-.lg .on{background:var(--ink);box-shadow:0 0 0 3px #e8f3ee33}
-.lg .off{border:2px solid var(--ink);width:10px;height:10px;opacity:.85}
-.lg b{font-weight:400;margin-right:14px}
-.lg .st{border:2px dashed var(--warn);width:10px;height:10px}
+.away .vis{opacity:.85}
+.selring{fill:none;stroke:#fff;stroke-width:2;animation:sel 1.2s ease-in-out infinite alternate}
+@keyframes sel{from{opacity:1}to{opacity:.35}}
+.bliplbl{font:800 14px -apple-system,system-ui,sans-serif;fill:#fff;paint-order:stroke;stroke:#06110d;stroke-width:4px;stroke-linejoin:round}
 .bliplbl .dl{font-size:11px;font-weight:600;opacity:.8}
 .bliplbl .stl{fill:var(--warn)}
 .bliplbl .ntl{fill:var(--muted)}
-.chip.muted{background:#9fb3ab22;color:var(--muted)}
-.sh-note{color:var(--muted);font-size:14px;margin:-2px 0 6px}
-.bliplbl{font:800 14px -apple-system,system-ui,sans-serif;fill:#fff;paint-order:stroke;stroke:#06110d;stroke-width:4px;stroke-linejoin:round}
-.ctx{fill-opacity:.35;pointer-events:none}
 .buslbl{fill:#a9b8b2;font-size:12px;font-weight:700}
-.selring{fill:none;stroke:#fff;stroke-width:2;animation:sel 1.2s ease-in-out infinite alternate}
-@keyframes sel{from{opacity:1}to{opacity:.35}}
+.away .bliplbl{fill:#9fb3ab;font-weight:600}
 
 .sheet{position:absolute;left:10px;right:10px;bottom:calc(var(--sb) + 10px);max-width:480px;margin:0 auto;
   max-height:calc(100% - var(--st) - var(--sb) - 150px);overflow-y:auto;overscroll-behavior:contain;
@@ -109,12 +108,14 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 .sh-big.away{color:var(--muted)}
 .sh-big.turn{color:var(--warn)}
 .sh-turn{color:var(--warn);font-size:14.5px;font-weight:600;margin:-2px 0 6px}
+.sh-note{color:var(--muted);font-size:14px;margin:-2px 0 6px}
 .sh-meta{font-size:14px;color:var(--muted)}
 .sh-id{margin-top:12px;font-size:15px;color:var(--ink);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .sh-id b{font-size:18px;letter-spacing:.02em}
 .chip{display:inline-block;padding:3px 8px;border-radius:999px;font-size:12.5px;font-weight:700}
 .chip.ok{background:#38e39a22;color:var(--sonar)}
 .chip.warn{background:#ffb34722;color:var(--warn)}
+.chip.muted{background:#9fb3ab22;color:var(--muted)}
 .busbig{color:var(--warn)}
 .dirn{display:flex;align-items:center;gap:12px;margin-top:12px;padding:10px 12px;border-radius:14px;background:#38e39a12;border:1px solid #38e39a2e}
 .dirn svg{flex:none;width:42px;height:42px}
@@ -212,7 +213,10 @@ const angDiff = (a, b) => { const d = Math.abs(a - b) % 360; return d > 180 ? 36
 const compass = d => ["N","NE","E","SE","S","SW","W","NW"][Math.round(d / 45) % 8];
 const fmtDist = m => m < 10 ? "<10 m" : m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km`;
 const lerp = (a, b, f) => a + (b - a) * f;
+const byDist = (a, b) => a.d - b.d;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// which of a list of places (stops, stations) is nearest p, and how far: { i, m }
+const nearestIdx = (seq, p) => seq.reduce((b, s, i) => { const m = meters(p, s); return m < b.m ? { i, m } : b; }, { i: -1, m: Infinity });
 // "Spadina Ave At King St West North Side - King Station" → "Spadina & King"
 const shortStop = t => String(t).replace(/\s+-\s+.*$/, "").replace(/\s+(North|South|East|West)\s+Side$/i, "")
   .replace(/\s+(St|Ave|Rd|Blvd|Dr|Cres)\.?(\s+(East|West))?(?=\s+At\b|\s*$)/gi, "").replace(/\s+At\s+/i, " & ").replace(/\s{2,}/g, " ").trim();
@@ -236,17 +240,30 @@ async function umo(params) {
   }
   throw err;
 }
-function store(key, ttl, fn) {
-  const k = "railsonar." + key;
-  try { const c = JSON.parse(localStorage.getItem(k)); if (c && Date.now() - c.t < ttl) return Promise.resolve(c.v); } catch {}
-  return fn().then(v => { try { localStorage.setItem(k, JSON.stringify({ t: Date.now(), v })); } catch {} return v; });
+// One ping never asks a feed the same question twice: its head start (see ping) and the ping proper mostly want the
+// same answers, so whichever asks second gets the first one's.
+let asked = new Map();
+function once(key, fn) {
+  const mine = asked;
+  if (!mine.has(key)) { const p = fn(); mine.set(key, p); p.catch(() => mine.delete(key)); }
+  return mine.get(key);
+}
+// What the browser keeps between visits, where it keeps anything (a private tab starts empty every time).
+const disk = {
+  get(k) { try { return JSON.parse(localStorage.getItem("railsonar." + k)); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem("railsonar." + k, JSON.stringify(v)); } catch {} },
+};
+function store(key, ttl, fn) { // fn()'s answer, reused for ttl ms
+  const c = disk.get(key);
+  if (c && Date.now() - c.t < ttl) return Promise.resolve(c.v);
+  return fn().then(v => { disk.set(key, { t: Date.now(), v }); return v; });
 }
 
 // ---- where you are ----------------------------------------------------------
 // A one-shot location request hands back the first fix the phone has. On a cold start (every visit, in a private
 // tab) that is often a coarse Wi-Fi/cell guess, 100 m to 1 km off, which only sharpens a few seconds later. So
-// location is watched instead: a ping waits a few seconds for a sharp fix while the watch is new, otherwise takes
-// the latest, shows how uncertain it is, and pings again by itself if a much better fix arrives just afterwards.
+// location is watched instead: a ping waits a few seconds for a GPS-grade fix while the watch is new; failing that
+// it takes the latest and says how rough it is. After the ping the radar keeps following the watch (see refine).
 // Inside the iPhone app (ios/) the app feeds the same fixes in, so there are no web prompts.
 const NATIVE = !!window.RAIL_NATIVE;
 // Only GPS is good enough to say which vehicle is the one in front of you. A phone outdoors reports about ±5 m
@@ -255,12 +272,14 @@ const GPS_ACC = 20;      // m: GPS-grade. Anything rougher is not used without s
 const SETTLE_MS = 5000;  // how long a ping waits for GPS before it draws from a rougher fix, flagged
 const QUIET_MS = 1500;   // a computer has no GPS: once its one Wi-Fi fix is in and nothing more comes, go with it
 const ROUGH_ACC = 500;   // m: this rough on a phone usually means Precise Location is switched off
+const HEAD_ACC = 150;    // m: a fix this good, while still waiting for GPS, is close enough to start fetching for
 const HAS_GPS = NATIVE || matchMedia("(pointer: coarse)").matches; // phones and tablets
 const fmtAcc = a => a >= 1000 ? `${(a / 1000).toFixed(a < 10000 ? 1 : 0)} km` : `${Math.max(1, Math.round(a))} m`;
 let fix = null;          // latest { lat, lon, acc, t, seen, aged (was already old when delivered), old (from before the watch restarted) }
 let fixDenied = false, watchId = null, watchSince = Date.now(), watchIdle = 0, pinged = null;
 const fixWaiters = [];
 const wakeFix = () => fixWaiters.splice(0).forEach(f => f());
+const fixPos = () => ({ lat: fix.lat, lon: fix.lon, acc: fix.acc, live: true, t: fix.t }); // the latest fix, as a position to ping from
 function onFix(lat, lon, acc, t) {
   if (!isFinite(lat) || !isFinite(lon)) return;
   const now = Date.now(); t = t > 0 && Math.abs(now - t) < 3600e3 ? Math.min(now, t) : now;
@@ -285,20 +304,22 @@ function watchStop() {
   if (watchId != null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
   if (fix && !NATIVE) fix.old = true;
 }
-async function locate() {
+// early(pos), if given, is called while still waiting, with each sharper fix that is already good to HEAD_ACC.
+async function locate(early) {
   if (!NATIVE && !navigator.geolocation) throw new Error("Location isn't available in this browser.");
   watchStart();
-  for (const t0 = Date.now(); ;) {
+  const t0 = Date.now(); let told = HEAD_ACC;
+  while (true) {
     const now = Date.now(), cur = fix && !fix.old, up = now - watchSince;
-    if (cur && ((fix.acc <= GPS_ACC && !fix.aged) || up >= SETTLE_MS || (!HAS_GPS && up >= QUIET_MS + 500 && now - fix.seen >= QUIET_MS)))
-      return { lat: fix.lat, lon: fix.lon, acc: fix.acc, live: true, t: fix.t };
+    if (cur && ((fix.acc <= GPS_ACC && !fix.aged) || up >= SETTLE_MS || (!HAS_GPS && up >= QUIET_MS + 500 && now - fix.seen >= QUIET_MS))) return fixPos();
     if (fixDenied) throw new Error(NATIVE
       ? "Location is off for Rail Sonar. Settings → Apps → Rail Sonar → Location → While Using the App."
       : "Location is off for this app. Settings → Privacy & Security → Location Services → Safari Websites → While Using.");
     if (now - t0 >= (fix ? 8000 : 12000)) {
       if (!fix) throw new Error("Couldn't get your location. Tap to try again.");
-      return { lat: fix.lat, lon: fix.lon, acc: fix.acc, live: true, t: fix.t, staleMin: Math.max(1, Math.round((now - fix.t) / 60000)) };
+      return { ...fixPos(), staleMin: Math.max(1, Math.round((now - fix.t) / 60000)) };
     }
+    if (early && cur && !fix.aged && fix.acc <= told) { told = fix.acc * 0.7; early(fixPos()); }
     if (busy) $("#status").textContent = !cur ? "Finding you…" : HAS_GPS ? `Waiting for GPS… ±${fmtAcc(fix.acc)} so far` : `Finding you… ±${fmtAcc(fix.acc)}`;
     await new Promise(r => { fixWaiters.push(r); setTimeout(r, 300); });
   }
@@ -316,10 +337,10 @@ function refine() {
   const wait = 800 - (Date.now() - recentred);
   if (wait > 0) { refineT = setTimeout(refine, wait); return; }
   recentred = Date.now();
-  const pos = { lat: fix.lat, lon: fix.lon, acc: fix.acc, live: true, t: fix.t };
+  const pos = last.pos = fixPos();
   for (const v of [...last.top, ...last.ctx, ...last.close]) v.d = meters(pos, v);
-  last.pos = pos; last.top.sort((a, b) => a.d - b.d); last.close.sort((a, b) => a.d - b.d);
-  renderSheet(); render(false); showStatus(); showWhere();
+  last.top.sort(byDist); last.close.sort(byDist);
+  redraw(); showStatus(); showWhere();
 }
 window.railNative = {
   position(lat, lon, acc, t) { onFix(lat, lon, acc, t); },
@@ -344,12 +365,12 @@ const launch = (() => {
 async function liveAllowed() { // true only if asking for live location would not show a prompt
   try { return (await navigator.permissions.query({ name: "geolocation" })).state === "granted"; } catch { return false; }
 }
-async function getPosition() {
-  if (NATIVE || !launch) return locate();
+async function getPosition(early) {
+  if (NATIVE || !launch) return locate(early);
   if (launch.fixed) return { lat: launch.lat, lon: launch.lon, acc: 0 };
   // A link's position comes with no accuracy (a Shortcut can hand over a Wi-Fi-grade one), so the phone's own GPS
   // is used whenever asking for it shows no prompt.
-  if (await liveAllowed()) { try { return await locate(); } catch {} }
+  if (await liveAllowed()) { try { return await locate(early); } catch {} }
   const age = Date.now() - launch.t;
   return { lat: launch.lat, lon: launch.lon, acc: 0, ...(age < LAUNCH_FRESH_MS ? {} : { staleMin: Math.max(1, Math.round(age / 60000)) }) };
 }
@@ -370,6 +391,9 @@ function showWhere() {
 }
 
 // ---- streetcars: live GPS (UmoIQ / NextBus) ---------------------------------
+// The streetcar routes as of December 2026 (5xx, and the 3xx night routes that mirror them). Their vehicles are asked
+// for at once, without waiting for TTC's route list; the list then adds any route introduced since.
+const ROUTES = ["501", "503", "504", "505", "506", "507", "509", "510", "511", "512", "301", "304", "305", "306", "307", "310", "312"];
 function streetcarRoutes() {
   return store("routes.v1", 24 * 3600e3, async () => {
     const tags = arr((await umo("command=routeList&a=ttc")).route).map(r => r.tag);
@@ -383,7 +407,7 @@ const rcMem = new Map();
 function routeConfig(tag) {
   if (!rcMem.has(tag)) rcMem.set(tag, store("rc.v4." + tag, 6 * 3600e3, async () => {
     const r = (await umo(`command=routeConfig&a=ttc&r=${encodeURIComponent(tag)}&terse&verbose`)).route;
-    const stops = {}; arr(r.stop).forEach(s => { stops[s.tag] = [+s.lat, +s.lon, s.title]; });
+    const stops = {}; arr(r.stop).forEach(s => { stops[s.tag] = [+s.lat, +s.lon, s.title]; }); // kept compact: this is what's stored
     return {
       title: String(r.title || tag).replace(/^(\d+)-/, "$1 "), stops,
       dirs: arr(r.direction).map(d => ({ tag: d.tag, name: d.name, title: d.title, ui: String(d.useForUI) === "true",
@@ -392,14 +416,14 @@ function routeConfig(tag) {
   }).then(raw => ({
     title: raw.title,
     dirs: raw.dirs.filter(d => d.seq.length > 1).map(d => {
-      const all = d.seq.map(t => [t, ...raw.stops[t]]), end = all[all.length - 1];
+      const all = d.seq.map(tag => { const [lat, lon, title] = raw.stops[tag]; return { tag, lat, lon, title }; });
       return {
-        tag: d.tag, idx: String(d.tag).split("_")[1], name: d.name, ui: d.ui, all, end: { lat: end[1], lon: end[2], title: end[3] },
+        tag: d.tag, idx: String(d.tag).split("_")[1], name: d.name, ui: d.ui, all, end: all[all.length - 1],
         dest: (String(d.title).match(/towards (.+)$/) || [])[1] || "",
         bus: /bus/i.test(`${d.tag} ${d.title}`), shortTitle: /short turn/i.test(d.title),
-        len: all.reduce((a, s, i) => i ? a + meters({ lat: all[i - 1][1], lon: all[i - 1][2] }, { lat: s[1], lon: s[2] }) : 0, 0),
-        // skip the final stop and "_ar" arrival stops — cars terminate there
-        stops: all.slice(0, -1).filter(s => !/_ar$/.test(s[0])),
+        len: all.reduce((a, s, i) => i ? a + meters(all[i - 1], s) : 0, 0),
+        // where you can board: not the final stop or "_ar" arrival stops, where cars terminate
+        stops: all.slice(0, -1).filter(s => !/_ar$/.test(s.tag)),
       };
     }),
   })).catch(e => { rcMem.delete(tag); throw e; }));
@@ -410,7 +434,6 @@ function routeConfig(tag) {
 // The feed shows one as the car's trip pattern ending partway along the usual one. "Usual" = the longest pattern
 // whose end a good share of the cars on that route and direction are heading to right now.
 const END_M = 300;
-const nearestIdx = (seq, p) => seq.reduce((b, s, i) => { const m = meters(p, { lat: s[1], lon: s[2] }); return m < b.m ? { i, m } : b; }, { i: -1, m: Infinity });
 function usualPattern(rc, route, idx, fleet) {
   const P = rc.dirs.filter(d => d.idx === idx && !d.bus), ends = [], endOf = new Map();
   for (const d of P) {
@@ -440,139 +463,141 @@ function deadReckon(v, age) {
   }
   return p;
 }
-async function streetcarFeed() { // every streetcar route's vehicles; fetched while your location is still settling
-  const routes = await streetcarRoutes();
-  const lists = await Promise.all(routes.map(r =>
-    umo(`command=vehicleLocations&a=ttc&r=${r}&t=0`).then(j => arr(j.vehicle)).catch(() => null)));
-  if (lists.every(l => l === null)) throw new Error("streetcar feed unreachable");
-  return { at: Date.now(), list: lists.flat().filter(Boolean) };
+async function streetcarFeed() { // every streetcar route's vehicles: the same wherever you are, so fetched while your location settles
+  const lists = new Map();
+  const ask = r => lists.has(r) || lists.set(r, umo(`command=vehicleLocations&a=ttc&r=${r}&t=0`).then(j => arr(j.vehicle), () => null));
+  const listed = streetcarRoutes().catch(() => []); // asked first, so it isn't queued behind the vehicle requests
+  ROUTES.forEach(ask);
+  // A route TTC has added since is asked too, if its list (kept for a day) is in before those answers are; if not, next ping.
+  (await Promise.race([listed, Promise.all(lists.values()).then(() => [])])).forEach(ask);
+  const got = (await Promise.all(lists.values())).filter(Boolean);
+  if (!got.length) throw new Error("streetcar feed unreachable");
+  return { at: Date.now(), list: got.flat() };
 }
 async function streetcars(pos, feed = streetcarFeed()) {
   const { at, list } = await feed, late = Math.round((Date.now() - at) / 1000);
-  const cars = new Map(), buses = [];
+  const cars = new Map(), buses = new Map();
   for (const v of list) {
     const age = +v.secsSinceReport + late;
     if (age > STALE_S) continue;
-    const p = deadReckon(v, age), d = meters(pos, p), hdg = +v.heading;
-    const o = { id: v.id, route: v.routeTag, dirTag: v.dirTag, ...p, d, heading: hdg >= 0 ? hdg : null,
-      age, speed: +v.speedKmHr };
-    if (!isStreetcar(v.id)) { if (!buses.some(b => b.id === v.id)) buses.push({ kind: "bus", ...o }); continue; }
+    const p = deadReckon(v, age), hdg = +v.heading;
+    const o = { id: v.id, route: v.routeTag, dirTag: v.dirTag, ...p, d: meters(pos, p), heading: hdg >= 0 ? hdg : null, age, speed: +v.speedKmHr };
+    if (!isStreetcar(v.id)) { if (!buses.has(v.id)) buses.set(v.id, { kind: "bus", ...o }); continue; }
     // No dirTag = TTC hasn't put the car on a trip. Often it's out on the street anyway (operator not signed in,
     // diversions, heading in or out of service), so it's shown, marked; only cars standing in a carhouse yard are left out.
     if (!v.dirTag && (cars.has(v.id) || (o.speed < 5 && inYard(o)))) continue;
     if (cars.has(v.id) && cars.get(v.id).dirTag) continue;
     cars.set(v.id, { kind: "sc", ...o, noTrip: !v.dirTag });
   }
-  return { cars: [...cars.values()], buses };
+  return { cars: [...cars.values()], buses: [...buses.values()] };
 }
 
-async function describeStreetcars(pos, list, withEta = true, fleet = list) {
-  const cfg = {};
-  await Promise.all([...new Set(list.map(c => c.route))].map(async r => { cfg[r] = await routeConfig(r).catch(() => null); }));
-  const want = new Map();
+// What the route's layout says about each car: where it's headed, whether it turns back early, and the stop nearest
+// you on its way (is the car still coming to it, or already past?).
+async function describeStreetcars(pos, list, fleet = list) {
+  const cfg = new Map(await Promise.all([...new Set(list.map(c => c.route))].map(async r => [r, await routeConfig(r).catch(() => null)])));
   for (const c of list) {
-    const rc = cfg[c.route];
-    c.routeName = rc ? rc.title.replace(/^\d+\s*/, "") : "";
-    const idx = String(c.dirTag).split("_")[1];
+    const rc = cfg.get(c.route), idx = String(c.dirTag).split("_")[1];
     const dir = rc && c.dirTag && (rc.dirs.find(d => d.tag === c.dirTag) || rc.dirs.find(d => d.idx === idx && !d.bus) || rc.dirs.find(d => d.idx === idx));
+    c.routeName = rc ? rc.title.replace(/^\d+\s*/, "") : "";
     if (dir) { c.dirName = dir.name; c.dest = dir.dest; c.turn = shortTurn(rc, c.route, dir, fleet, pos); }
     c.approaching = c.heading == null ? null : angDiff(c.heading, bearing(c, pos)) < 90;
-    if (c.turn && c.turn.beforeYou) continue; // turns back before your stop: nothing to walk to, no ETA
-    // nearest stop to you on this car's direction: is the car before it (coming) or past it? + ask its ETA there
-    if (dir && dir.stops.length) {
-      let best = null, carIdx = 0, carM = Infinity;
-      dir.stops.forEach(([tag, lat, lon, title], i) => {
-        const m = meters(pos, { lat, lon }); if (!best || m < best.m) best = { tag, title, m, i, lat, lon };
-        const mc = meters(c, { lat, lon }); if (mc < carM) { carM = mc; carIdx = i; }
-      });
-      {
-        c.stop = best; want.set(`${c.route}|${best.tag}`, true);
-        // route order beats compass heading on loops/detours; same nearest stop → past it if nearer the next stop
-        if (carM < 400) {
-          const nx = dir.stops[best.i + 1], st = dir.stops[best.i];
-          c.approaching = carIdx < best.i || (carIdx === best.i &&
-            !(nx && meters(c, { lat: nx[1], lon: nx[2] }) < meters({ lat: st[1], lon: st[2] }, { lat: nx[1], lon: nx[2] })));
-        }
-      }
-    }
+    if (!dir || !dir.stops.length || (c.turn && c.turn.beforeYou)) continue; // (turns back before your stop: nothing to walk to)
+    const yours = nearestIdx(dir.stops, pos), its = nearestIdx(dir.stops, c), stop = dir.stops[yours.i], next = dir.stops[yours.i + 1];
+    c.stop = { ...stop, ...yours };
+    // route order beats compass heading on loops/detours; same nearest stop → past it if nearer the next stop
+    if (its.m < 400) c.approaching = its.i < yours.i || (its.i === yours.i && !(next && meters(c, next) < meters(stop, next)));
   }
-  if (!want.size || !withEta) return;
-  const keys = [...want.keys()];
-  const q = ks => "command=predictionsForMultiStops&a=ttc&" + ks.map(k => `stops=${k}`).join("&");
-  let preds;
-  try { preds = arr((await umo(q(keys))).predictions); }
-  catch { preds = (await Promise.all(keys.map(k => umo(q([k])).then(j => arr(j.predictions)).catch(() => [])))).flat(); }
+}
+// When each car reaches that stop, by TTC's predictions. The radar is drawn without waiting for these. → true if any came.
+async function streetcarEtas(list) {
+  const cars = list.filter(c => c.kind === "sc" && c.stop), keys = [...new Set(cars.map(c => `${c.route}|${c.stop.tag}`))].sort(); // (sorted: same stops, same question)
+  if (!keys.length) return false;
+  const ask = ks => { const q = "command=predictionsForMultiStops&a=ttc&" + ks.map(k => `stops=${k}`).join("&"); return once(q, () => umo(q)).then(j => arr(j.predictions)); };
+  const preds = await ask(keys).catch(() => Promise.all(keys.map(k => ask([k]).catch(() => []))).then(all => all.flat()));
+  let any = false;
   for (const p of preds) for (const dir of arr(p.direction)) for (const pr of arr(dir.prediction)) {
-    const c = list.find(x => x.id === pr.vehicle && x.route === p.routeTag && x.stop && x.stop.tag === p.stopTag);
+    const c = cars.find(x => x.id === pr.vehicle && x.route === p.routeTag && x.stop.tag === p.stopTag), m = +pr.minutes;
     // a car can appear twice (this pass + its next round trip): keep the soonest, and only if plausible for the distance
-    const m = +pr.minutes;
-    if (c && (c.eta == null || m < c.eta) && m <= meters(c, c.stop) / 100 + 10) { c.eta = m; c.approaching = true; }
+    if (c && (c.eta == null || m < c.eta) && m <= meters(c, c.stop) / 100 + 10) { c.eta = m; c.approaching = true; any = true; }
   }
+  return any;
 }
 
 // ---- trains: positions estimated from NTAS next-train times ----------------
-// Each platform reports "next trains in m minutes". A train m minutes from platform k is at
-// scheduled-time-coordinate T[k] − m along the line; the same train seen from neighbouring
-// platforms lands at ~the same coordinate, so nearby estimates are merged.
-function lineDistances(pos) {
-  return Object.entries(window.RAIL_LINES).map(([line, L]) =>
-    ({ line, L, near: Math.min(...L.dirs.flat().map(p => meters(pos, { lat: p[2], lon: p[3] }))) }));
+// Each platform reports "next trains in m minutes". A train m minutes from a platform that is t scheduled minutes
+// down the line is at time-coordinate t − m along it; the same train seen from neighbouring platforms lands at
+// about the same coordinate, so nearby estimates are merged.
+// rail-lines.js lists each line's platforms per direction, in travel order, with the scheduled minutes from the one before.
+const LINES = Object.entries(window.RAIL_LINES).map(([line, L]) => ({ line, color: L.color, text: L.text,
+  dirs: L.dirs.map(seq => { let t = 0; return seq.map(([code, name, lat, lon, mins]) => ({ code, name, lat, lon, t: t += mins })); }) }));
+const ntas = code => once(NTAS + code, () => getJSON(NTAS + code));
+async function trainsOn(pos, L, seq) { // one line, one direction; null if TTC couldn't be asked
+  const k0 = nearestIdx(seq, pos).i, yours = seq[k0], asks = [k0 - 1, k0, k0 + 1].filter(k => k >= 0 && k < seq.length).map(k => seq[k]);
+  const res = await Promise.all(asks.map(at => ntas(at.code).catch(() => null)));
+  if (res.every(r => r === null)) return null;
+  let dirText = ""; const seen = [];
+  res.forEach((r, i) => {
+    for (const e of arr(r).filter(e => e && String(e.stopCode) === String(asks[i].code))) {
+      dirText = dirText || e.directionText || "";
+      for (const m of String(e.nextTrains || "").split(",").map(s => s.trim()).filter(s => s !== "" && !isNaN(s)).map(Number)) {
+        const tp = asks[i].t - m;
+        if (tp >= -0.5) seen.push({ tp: Math.max(0, tp), m });
+      }
+    }
+  });
+  seen.sort((a, b) => a.tp - b.tp);
+  const found = []; // one entry per train: of sightings within a minute of each other, the one from the platform it's nearest
+  for (const o of seen) {
+    const prev = found[found.length - 1];
+    if (prev && o.tp - prev.tp < 1.0) { if (o.m < prev.m) found[found.length - 1] = o; } else found.push(o);
+  }
+  const dm = dirText.match(/^(\w+bound)\s+to\s+(.+?)(\s+via\s+.+)?$/i);
+  return found.map(o => {
+    let j = 1; while (j < seq.length - 1 && seq[j].t < o.tp) j++;
+    const a = seq[j - 1], b = seq[j], f = Math.min(1, Math.max(0, (o.tp - a.t) / (b.t - a.t || 1)));
+    const p = { lat: lerp(a.lat, b.lat, f), lon: lerp(a.lon, b.lon, f) };
+    const toYou = yours.t - o.tp; // minutes until it reaches your nearest station (negative = passed)
+    return {
+      kind: "train", line: L.line, ...p, d: meters(pos, p), heading: bearing(a, b),
+      routeName: `Line ${L.line}`, dirName: dm ? dm[1] : "", dest: dm ? dm[2] : seq[seq.length - 1].name,
+      approaching: toYou > -0.3, eta: toYou > -0.3 ? Math.max(0, Math.round(toYou)) : null,
+      stop: { title: yours.name, lat: yours.lat, lon: yours.lon }, color: L.color, text: L.text,
+    };
+  });
 }
 async function trains(pos, lines) {
-  const out = [];
-  await Promise.all(lines.map(async ({ line, L }) => {
-    await Promise.all(L.dirs.map(async seq => {
-      const T = []; seq.reduce((acc, p, i) => (T[i] = acc + p[4]), 0);
-      let k0 = 0, best = Infinity;
-      seq.forEach((p, i) => { const m = meters(pos, { lat: p[2], lon: p[3] }); if (m < best) { best = m; k0 = i; } });
-      const ks = [k0 - 1, k0, k0 + 1].filter(k => k >= 0 && k < seq.length);
-      const res = await Promise.all(ks.map(k => getJSON(NTAS + seq[k][0]).catch(() => null)));
-      let dirText = "", obs = [];
-      res.forEach((r, i) => {
-        const k = ks[i];
-        for (const e of arr(r).filter(e => e && String(e.stopCode) === String(seq[k][0]))) {
-          dirText = dirText || e.directionText || "";
-          String(e.nextTrains || "").split(",").map(s => s.trim()).filter(s => s !== "" && !isNaN(s)).forEach(s => {
-            const tp = T[k] - Number(s);
-            if (tp >= -0.5) obs.push({ tp: Math.max(0, tp), m: Number(s) });
-          });
-        }
-      });
-      obs.sort((a, b) => a.tp - b.tp);
-      const merged = [];
-      for (const o of obs) {
-        const last = merged[merged.length - 1];
-        if (last && o.tp - last.tp < 1.0) { if (o.m < last.m) merged[merged.length - 1] = o; } else merged.push(o);
-      }
-      const dm = dirText.match(/^(\w+bound)\s+to\s+(.+?)(\s+via\s+.+)?$/i);
-      for (const o of merged) {
-        let j = 1; while (j < seq.length - 1 && T[j] < o.tp) j++;
-        const a = seq[j - 1], b = seq[j], span = T[j] - T[j - 1] || 1, f = Math.min(1, Math.max(0, (o.tp - T[j - 1]) / span));
-        const p = { lat: lerp(a[2], b[2], f), lon: lerp(a[3], b[3], f) };
-        const toUser = T[k0] - o.tp; // minutes until it reaches your nearest station (negative = passed)
-        out.push({
-          kind: "train", line, ...p, d: meters(pos, p), heading: bearing({ lat: a[2], lon: a[3] }, { lat: b[2], lon: b[3] }),
-          routeName: `Line ${line}`, dirName: dm ? dm[1] : "", dest: dm ? dm[2] : seq[seq.length - 1][1],
-          approaching: toUser > -0.3, eta: toUser > -0.3 ? Math.max(0, Math.round(toUser)) : null,
-          stop: { title: seq[k0][1], lat: seq[k0][2], lon: seq[k0][3] }, color: L.color, text: L.text,
-        });
-      }
-    }));
-  }));
-  return out;
+  const got = await Promise.all(lines.flatMap(L => L.dirs.map(seq => trainsOn(pos, L, seq))));
+  if (got.length && got.every(g => g === null)) throw new Error("train feed unreachable");
+  return got.flat().filter(Boolean);
+}
+
+// ---- a ping's findings ------------------------------------------------------
+// Everything the radar shows for a position: the 5 nearest, the rest (drawn faint), replacement buses right by you.
+async function gather(pos, feed) {
+  const lines = LINES.map(L => ({ L, near: Math.min(...L.dirs.flat().map(p => meters(pos, p))) }));
+  const trainsOf = pick => trains(pos, lines.filter(pick).map(l => l.L));
+  const [sc, tr] = await Promise.all([streetcars(pos, feed).catch(() => null), trainsOf(l => l.near <= NEAR_LINE).catch(() => null)]);
+  let all = [...(sc ? sc.cars : []), ...(tr || [])].sort(byDist);
+  // no distance cap: check farther lines whose trains could still be among the 5 nearest
+  const d5 = all.length >= SHOW ? all[SHOW - 1].d : Infinity;
+  all = all.concat(await trainsOf(l => l.near > NEAR_LINE && l.near - 1500 < d5).catch(() => [])).sort(byDist);
+  const top = all.slice(0, SHOW), buses = sc ? sc.buses.sort(byDist) : [], close = buses.filter(b => b.d <= VERIFY_M);
+  await Promise.all([describeStreetcars(pos, top.filter(v => v.kind === "sc"), sc ? sc.cars : []), describeStreetcars(pos, close)].map(p => p.catch(() => {})));
+  const reach = Math.max(top.length ? top[top.length - 1].d * 1.2 : 0, 500); // replacement buses this near are counted in the status line
+  return { pos, top, ctx: all.slice(SHOW), close, meta: { busesNear: buses.filter(b => b.d <= reach).length, scDown: !sc, trDown: !tr } };
 }
 
 // ---- full-screen radar ----------------------------------------------------
 const NICE = [50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000];
 const BTN_CLEAR = 54;  // px around the centre kept clear for the ping button
-let last = null;       // { pos, top, ctx, outer, buses }
+let last = null;       // what the last ping found (see gather), plus meta.time
 let sel = null;        // the vehicle whose details are open
 let busy = false, lastPing = 0;
 
 const colorOf = v => v.kind === "sc" ? "var(--sc)" : v.kind === "bus" ? "#8a9a94" : v.color;
 const labelOf = v => v.kind === "train" ? v.line : v.route;
 const keyOf = v => v.kind === "train" ? null : v.kind + v.id;
-const tapped = () => { try { return localStorage.getItem("railsonar.tapped") === "1"; } catch { return false; } };
 
 const safeEl = Object.assign(document.createElement("div"), { style: "position:fixed;visibility:hidden;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)" });
 document.body.appendChild(safeEl);
@@ -616,33 +641,13 @@ const RING_M = [25, 50, 100, 150, 200, 250, 300, 400, 500, 750, 1000, 1500, 2000
 
 // The radar is built once per ping/tap by render(); place() then positions everything for the current
 // heading, so turning the phone only moves existing elements (taps keep working mid-turn).
-let view = null; // { G, items }
+let view = null; // { G: screen geometry, items: the markers, sc: the scale, rings: the ring labels }
+// a point of the north-up picture → where it is on screen at the heading the radar is drawn at
+const turned = (x, y) => { const a = -dispH * rad, c = Math.cos(a), s = Math.sin(a); return [x * c - y * s, x * s + y * c]; };
 
-function render(animate) {
-  const svg = $("#radar"), G = geom();
-  svg.setAttribute("viewBox", `${-G.w / 2} ${(-G.cy).toFixed(1)} ${G.w} ${G.h}`);
-  document.body.style.setProperty("--D", `${Math.ceil(G.diag * 2)}px`);
-  document.body.style.setProperty("--cy", `${(G.cy - G.h / 2).toFixed(1)}px`);
-  if (animate) reveal = sweepAnim && sweepAnim.startTime != null && document.timeline.currentTime != null
-    ? { t: document.timeline.currentTime, phi: sweepPhase(), ghosts: ghostsOf() } : null;
-  // "facing" wedge, shown when the radar turns with the phone
-  const fr = G.diag, fx = fr * Math.sin(22 * rad), fy = -fr * Math.cos(22 * rad);
-  let g = `<defs><radialGradient id="fovg" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="${fr.toFixed(0)}">
-      <stop offset="0" stop-color="#38e39a" stop-opacity=".2"/><stop offset=".8" stop-color="#38e39a" stop-opacity="0"/></radialGradient></defs>
-    <path class="fov" fill="url(#fovg)" d="M0,0 L${(-fx).toFixed(1)},${fy.toFixed(1)} A${fr.toFixed(1)} ${fr.toFixed(1)} 0 0 1 ${fx.toFixed(1)},${fy.toFixed(1)} Z"/>`;
-  let rot = `<line class="axis" x1="${-G.diag}" y1="0" x2="${G.diag}" y2="0"/><line class="axis" x1="0" y1="${-G.diag}" x2="0" y2="${G.diag}"/>`;
-  const north = `<text id="north" class="north" text-anchor="middle" dy=".36em">N</text>`;
-
-  if (!last) { // idle: decorative rings only
-    const step = Math.min(G.w, G.h) / 5;
-    for (let r = step; r < G.diag; r += step) g += `<circle class="ring" r="${r.toFixed(1)}"/>`;
-    svg.innerHTML = g + `<g id="rot">${rot}</g>` + north;
-    view = { G, items: [], rings: [] }; place(); return;
-  }
-
-  const { pos, top, ctx } = last;
-  // Scale: fit all 5 nearest on screen, never zoom in past ~150 m to the nearest edge. North-up fits the screen's
-  // rectangle; turning with the phone fits a circle, since any of them can swing to the side.
+// Scale: fit all 5 nearest on screen, never zoomed in past ~150 m to the nearest edge. North-up fits the screen's
+// rectangle; turning with the phone fits a circle, since any of them can swing to the side.
+function fitScale(G, pos, top) {
   const span = Math.max(24, Math.min(G.hw, G.hTop, G.hBot) - R0), R = Math.max(R0 + 24, Math.min(G.w / 2 - 24, G.hTop, G.hBot));
   const open = G.hw; // a ring up to this size always shows somewhere: at least straight left and right of the button
   const far = top.map(v => { // [metres away, px of screen toward it]
@@ -660,7 +665,10 @@ function render(animate) {
     if (!far.some(([d]) => d >= 40 && radiusOf(sc, d) - R0 < 12)) break;
     sc.p = q; sc.S = fitS(q);
   }
-  // Rings: the button's own ring is 0 m (you); the rest are at round distances, at least 30 px apart.
+  return sc;
+}
+// Rings (metres): the button's own ring is 0 m (you); the rest are at round distances, at least 30 px apart.
+function ringMarks(G, sc) {
   const marks = [0];
   if (sc.p === 1) {
     const step = NICE.find(n => n * sc.S >= 30) || NICE[NICE.length - 1];
@@ -669,8 +677,58 @@ function render(animate) {
     let prev = R0;
     for (const m of RING_M) { const r = radiusOf(sc, m); if (r >= G.diag) break; if (r - prev >= 30) { marks.push(m); prev = r; } }
   }
-  for (const m of marks) {
-    const r = m ? radiusOf(sc, m) : R0;
+  return marks;
+}
+// A marker's picture. Coming toward you: solid dot with a glow · moving away: hollow ring, outlined arrow, grey label ·
+// short turn: dashed amber ring + ↩ (hollow too if it turns back before your stop) · replacement bus: grey ✕ square.
+function blipHTML(it) {
+  const v = it.v, at = `data-n="${it.n}"`, ring = v === sel ? `<circle class="selring" r="17"/>` : "";
+  const lbl = (cls, mark) => `<text class="bliplbl${cls}"><tspan>${esc(it.base)}</tspan>${mark}<tspan class="dl" dx="5">${it.dist}</tspan></text>`;
+  if (v.kind === "bus") return `<g class="blip bus" ${it.attr} role="button" aria-label="replacement bus details" ${at}><circle r="26" fill="transparent"/>${ring}
+      <rect x="-8.5" y="-8.5" width="17" height="17" rx="3" fill="#06110d" stroke="#8a9a94" stroke-width="2.4"/>
+      <path d="M-4,-4 L4,4 M4,-4 L-4,4" stroke="#8a9a94" stroke-width="2.2" stroke-linecap="round"/>
+      ${lbl(" buslbl", "")}</g>`;
+  const c = colorOf(v), turn = v.turn, away = v.approaching === false || !!(turn && turn.beforeYou);
+  const arrow = v.heading == null ? "" : away
+    ? `<path class="dir" d="M0,-21 L5.5,-12.5 L-5.5,-12.5 Z" fill="none" stroke="${c}" stroke-width="1.8" stroke-linejoin="round"/>`
+    : `<path class="dir" d="M0,-22 L6.5,-12 L-6.5,-12 Z" fill="${c}"/>`;
+  const st = turn ? `<circle class="st" r="${away ? 12 : 14}" fill="none" stroke="var(--warn)" stroke-width="2.2" stroke-dasharray="3.4 2.6"/>` : "";
+  const dot = away
+    ? `${st}<circle r="7.5" fill="#06110d" stroke="${c}" stroke-width="3.2"/>`
+    : `${v.approaching ? `<circle class="halo" r="15" fill="${c}"/>` : ""}${st}<circle r="9.5" fill="${c}" stroke="#06110d" stroke-width="2.4"/>`;
+  const how = (turn ? `short turn at ${turn.at}, ` : v.noTrip ? "no trip in TTC's feed, " : "") +
+    (turn && turn.beforeYou ? "turns back before reaching you" : away ? "moving away" : v.approaching ? "coming toward you" : "direction unknown");
+  return `<g class="blip ${away ? "away" : ""}" ${it.attr} role="button" aria-label="${esc(labelOf(v))}, ${esc(how)}: details" ${at}>
+      <circle r="28" fill="transparent"/>${ring}
+      <g class="vis">${arrow}${dot}</g>
+      ${lbl("", turn ? `<tspan class="stl">↩\uFE0E</tspan>` : v.noTrip ? `<tspan class="ntl">?</tspan>` : "")}</g>`;
+}
+
+function render(animate) {
+  const svg = $("#radar"), G = geom();
+  svg.setAttribute("viewBox", `${-G.w / 2} ${(-G.cy).toFixed(1)} ${G.w} ${G.h}`);
+  document.body.style.setProperty("--D", `${Math.ceil(G.diag * 2)}px`);
+  document.body.style.setProperty("--cy", `${(G.cy - G.h / 2).toFixed(1)}px`);
+  if (animate) reveal = sweepAnim && sweepAnim.startTime != null && document.timeline.currentTime != null
+    ? { t: document.timeline.currentTime, phi: sweepPhase(), ghosts: ghostsOf() } : null;
+  // "facing" wedge, shown when the radar turns with the phone
+  const fr = G.diag, fx = fr * Math.sin(22 * rad), fy = -fr * Math.cos(22 * rad);
+  let g = `<defs><radialGradient id="fovg" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="${fr.toFixed(0)}">
+      <stop offset="0" stop-color="#38e39a" stop-opacity=".2"/><stop offset=".8" stop-color="#38e39a" stop-opacity="0"/></radialGradient></defs>
+    <path class="fov" fill="url(#fovg)" d="M0,0 L${(-fx).toFixed(1)},${fy.toFixed(1)} A${fr.toFixed(1)} ${fr.toFixed(1)} 0 0 1 ${fx.toFixed(1)},${fy.toFixed(1)} Z"/>`;
+  let rot = `<line class="axis" x1="${-G.diag}" y1="0" x2="${G.diag}" y2="0"/><line class="axis" x1="0" y1="${-G.diag}" x2="0" y2="${G.diag}"/>`; // turns with the compass
+  const north = `<text id="north" class="north" text-anchor="middle" dy=".36em">N</text>`;
+
+  if (!last) { // idle: decorative rings only
+    const step = Math.min(G.w, G.h) / 5;
+    for (let r = step; r < G.diag; r += step) g += `<circle class="ring" r="${r.toFixed(1)}"/>`;
+    svg.innerHTML = g + `<g id="rot">${rot}</g>` + north;
+    view = { G, items: [], rings: [] }; place(); return;
+  }
+
+  const { pos, top, ctx, close } = last, sc = fitScale(G, pos, top);
+  for (const m of ringMarks(G, sc)) {
+    const r = radiusOf(sc, m);
     g += `<circle class="ring${m ? "" : " zero"}" r="${r.toFixed(1)}" data-m="${m}"/>`;
     // labelled where the ring's top is on screen, or (short screens) where its sides have room for one
     if (r < Math.max(G.hTop - 14, G.hw - 30)) g += `<text class="ringlbl" x="5" y="${(-r - 5).toFixed(1)}" data-m="${m}" data-r="${r.toFixed(1)}">${ringText(m)}</text>`;
@@ -680,49 +738,18 @@ function render(animate) {
     const r = radiusOf(sc, pos.acc);
     g += `<circle class="acc" r="${r.toFixed(1)}"/>` + (r + 16 < G.hBot ? `<text class="acclbl" text-anchor="middle" y="${(r + 13).toFixed(1)}">you: ±${fmtAcc(pos.acc)}</text>` : "");
   }
-
-  for (const v of ctx) {
+  for (const v of ctx) { // everything beyond the 5 nearest: faint dots
     const [x, y] = project(pos, v, sc);
-    if (Math.hypot(x, y) > G.diag) continue;
-    rot += `<circle class="ctx" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="${colorOf(v)}"/>`;
+    if (Math.hypot(x, y) <= G.diag) rot += `<circle class="ctx" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="${colorOf(v)}"/>`;
   }
-
   // markers: the 5 nearest + replacement buses right around you (grey, so the vehicle in front of you is never just missing)
-  const items = [...top.map((v, i) => ({ v, attr: `data-i="${i}"` })), ...last.close.map((v, i) => ({ v, attr: `data-b="${i}"` }))];
-  let blips = "";
+  const items = [...top.map((v, i) => ({ v, attr: `data-i="${i}"` })), ...close.map((v, i) => ({ v, attr: `data-b="${i}"` }))];
   items.forEach((it, n) => {
     it.n = n; [it.x0, it.y0] = project(pos, it.v, sc);
     it.base = it.v.kind === "bus" ? "bus" : labelOf(it.v); it.dist = (it.v.kind === "train" ? "~" : "") + fmtDist(it.v.d);
     it.lw = it.base.length * 8.8 + (it.v.turn ? 14 : it.v.noTrip ? 8 : 0) + 5 + it.dist.length * 6.2; // label width, roughly
   });
-  const lbl = (it, cls, mark) => `<text class="bliplbl${cls}"><tspan>${esc(it.base)}</tspan>${mark}<tspan class="dl" dx="5">${it.dist}</tspan></text>`;
-  for (const it of [...items].reverse()) { // buses drawn under, nearest on top
-    const v = it.v, ring = v === sel ? `<circle class="selring" r="17"/>` : "";
-    const at = `data-n="${it.n}"`;
-    if (v.kind === "bus") {
-      blips += `<g class="blip bus" ${it.attr} role="button" aria-label="replacement bus details" ${at}><circle r="26" fill="transparent"/>${ring}
-        <rect x="-8.5" y="-8.5" width="17" height="17" rx="3" fill="#06110d" stroke="#8a9a94" stroke-width="2.4"/>
-        <path d="M-4,-4 L4,4 M4,-4 L-4,4" stroke="#8a9a94" stroke-width="2.2" stroke-linecap="round"/>
-        ${lbl(it, " buslbl", "")}</g>`;
-    } else {
-      // coming toward you: solid dot with a glow · moving away: hollow ring, outlined arrow, grey label
-      // short turn: dashed amber ring + ↩; one that turns back before your stop is hollow too
-      const c = colorOf(v), turn = v.turn, away = v.approaching === false || !!(turn && turn.beforeYou);
-      const arrow = v.heading == null ? "" : away
-        ? `<path class="dir" d="M0,-21 L5.5,-12.5 L-5.5,-12.5 Z" fill="none" stroke="${c}" stroke-width="1.8" stroke-linejoin="round"/>`
-        : `<path class="dir" d="M0,-22 L6.5,-12 L-6.5,-12 Z" fill="${c}"/>`;
-      const st = turn ? `<circle class="st" r="${away ? 12 : 14}" fill="none" stroke="var(--warn)" stroke-width="2.2" stroke-dasharray="3.4 2.6"/>` : "";
-      const dot = away
-        ? `${st}<circle r="7.5" fill="#06110d" stroke="${c}" stroke-width="3.2"/>`
-        : `${v.approaching ? `<circle class="halo" r="15" fill="${c}"/>` : ""}${st}<circle r="9.5" fill="${c}" stroke="#06110d" stroke-width="2.4"/>`;
-      const how = (turn ? `short turn at ${turn.at}, ` : v.noTrip ? "no trip in TTC's feed, " : "") +
-        (turn && turn.beforeYou ? "turns back before reaching you" : away ? "moving away" : v.approaching ? "coming toward you" : "direction unknown");
-      blips += `<g class="blip ${away ? "away" : ""}" ${it.attr} role="button" aria-label="${esc(labelOf(v))}, ${esc(how)}: details" ${at}>
-        <circle r="28" fill="transparent"/>${ring}
-        <g class="vis">${arrow}${dot}</g>
-        ${lbl(it, "", turn ? `<tspan class="stl">↩\uFE0E</tspan>` : v.noTrip ? `<tspan class="ntl">?</tspan>` : "")}</g>`;
-    }
-  }
+  const blips = [...items].reverse().map(blipHTML).join(""); // buses drawn under, nearest on top
   const ghosts = reveal ? `<g id="ghosts">${reveal.ghosts.map(gh => gh.html).join("")}</g>` : "";
   svg.innerHTML = g + `<g id="rot">${rot}</g>` + north + ghosts + blips;
   for (const it of items) {
@@ -740,6 +767,7 @@ const SWEEP_MS = 1600;                                          // one turn of t
 const CALM = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let sweepAnim = null, sweepOff = 0, reveal = null;
 const clockAngle = (x, y) => (Math.atan2(x, -y) / rad + 360) % 360; // on screen, clockwise from straight up
+const ctxAt = n => turned(+n.getAttribute("cx"), +n.getAttribute("cy")); // where a faint dot is on screen now
 const sweepPhase = () => ((document.timeline.currentTime - sweepAnim.startTime) % SWEEP_MS + SWEEP_MS) % SWEEP_MS / SWEEP_MS * 360;
 function sweepStart() {
   if (CALM) return;
@@ -769,9 +797,8 @@ function ghostsOf() { // the last ping's dots, where they are on screen now, to 
     el.setAttribute("class", el.getAttribute("class").replace(/\bblip\b/, "gh"));
     out.push({ html: el.outerHTML, a: clockAngle(it.x, it.y) });
   }
-  const c = Math.cos(-dispH * rad), sn = Math.sin(-dispH * rad);
   document.querySelectorAll("#rot .ctx").forEach(n => {
-    const x0 = +n.getAttribute("cx"), y0 = +n.getAttribute("cy"), x = x0 * c - y0 * sn, y = x0 * sn + y0 * c;
+    const [x, y] = ctxAt(n);
     out.push({ html: `<circle class="ctx" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="${n.getAttribute("fill")}"/>`, a: clockAngle(x, y) });
   });
   return out;
@@ -783,26 +810,22 @@ function sweepReveal(svg, items) {
     an.startTime = reveal.t; // on the line's clock; also keeps a re-render mid-sweep in step
   };
   items.forEach(it => run(it.el, [0, 1], when(clockAngle(it.x, it.y))));
-  const c = Math.cos(-dispH * rad), sn = Math.sin(-dispH * rad);
-  svg.querySelectorAll("#rot .ctx").forEach(n => {
-    const x0 = +n.getAttribute("cx"), y0 = +n.getAttribute("cy");
-    run(n, [0, 1], when(clockAngle(x0 * c - y0 * sn, x0 * sn + y0 * c)));
-  });
+  svg.querySelectorAll("#rot .ctx").forEach(n => run(n, [0, 1], when(clockAngle(...ctxAt(n)))));
   const old = svg.querySelectorAll("#ghosts > *");
   reveal.ghosts.forEach((gh, k) => old[k] && run(old[k], [1, 0], when(gh.a)));
 }
 
+const SPOKES = [0, 16, -16, 32, -32, 48, -48, 64, -64, 80, -80, 100, -100, 120, -120, 140, -140, 160, -160, 180]; // ° from straight up: where a ring's label may sit
 function place() {
   if (!view) return;
-  const { G, items } = view, H = dispH, c = Math.cos(-H * rad), sn = Math.sin(-H * rad);
-  const turnXY = (x, y) => [x * c - y * sn, x * sn + y * c];
+  const { G, items } = view, H = dispH;
   const rotEl = $("#rot"); if (rotEl) rotEl.setAttribute("transform", `rotate(${(-H).toFixed(2)})`);
   $("#needle").setAttribute("transform", `rotate(${(-H).toFixed(1)})`);
   // shrink a point along its bearing until it's inside the box
   const fit = (x, y, xl, yt, yb) => Math.min(1, x ? xl / Math.abs(x) : 1, y < 0 ? yt / -y : y > 0 ? yb / y : 1);
   const nEl = $("#north");
   if (nEl) {
-    const [nx, ny] = turnXY(0, -5000), k = fit(nx, ny, G.w / 2 - 14, G.hTop + 8, G.hBot + 22);
+    const [nx, ny] = turned(0, -5000), k = fit(nx, ny, G.w / 2 - 14, G.hTop + 8, G.hBot + 22);
     nEl.setAttribute("x", (nx * k).toFixed(1)); nEl.setAttribute("y", (ny * k).toFixed(1));
   }
   updateDirections();
@@ -819,12 +842,12 @@ function place() {
     return a;
   };
   items.forEach(it => {
-    const [x, y] = turnXY(it.x0, it.y0), r = Math.hypot(x, y), a = Math.atan2(y, x);
-    it.r = it.h = r; it.a = slide(r, a); it.edge = it.a !== a; it.x = r * Math.cos(it.a); it.y = r * Math.sin(it.a); it.rim = false;
+    const [x, y] = turned(it.x0, it.y0), r = Math.hypot(x, y), a = Math.atan2(y, x);
+    it.r = r; it.a = slide(r, a); it.edge = it.a !== a; it.x = r * Math.cos(it.a); it.y = r * Math.sin(it.a); it.rim = false;
   });
   // Markers that would touch each other around the button (vehicles right beside you, or ones squeezed in because
   // a card leaves little room) are spread round it, each keeping its own distance. An open card can hide the bottom arc.
-  const near = items.filter(it => it.h < R0 + 22), GAP = 0.5;
+  const near = items.filter(it => it.r < R0 + 22), GAP = 0.5;
   const low = G.yb / Math.max(R0, ...near.map(it => it.r)); // sine of the lowest angle they may sit at
   if (low >= 1) {
     for (let pass = 0; pass < 30 && near.length > 1; pass++) {
@@ -868,7 +891,7 @@ function place() {
     .concat(items.map(it => ({ x0: it.x - 13, x1: it.x + 13, y0: it.y - 13, y1: it.y + 13 })));
   for (const rg of view.rings) {
     let at = null, fallback = null;
-    for (const deg of [rg.deg, 0, 16, -16, 32, -32, 48, -48, 64, -64, 80, -80, 100, -100, 120, -120, 140, -140, 160, -160, 180]) {
+    for (const deg of [rg.deg, ...SPOKES]) {
       const a = (deg - 90) * rad, x = rg.r * Math.cos(a) + 5, y = rg.r * Math.sin(a) - 5;
       const b = { x0: x - 2, x1: x + rg.w, y0: y - 11, y1: y + 3 };
       if (b.x0 < 4 - G.w / 2 || b.x1 > G.w / 2 - 4 || b.y0 < -G.hTop - 3 || b.y1 > G.yb + 6) continue;
@@ -882,39 +905,46 @@ function place() {
   }
 }
 
-function setHTML(el, html) { if (el._html !== html) { el._html = html; el.innerHTML = html; } }
+function setHTML(el, html) { if (el._html !== html) { el._html = html; el.innerHTML = html; } } // leaves the page alone when nothing changed
 function renderSheet() {
-  const sh = $("#sheet");
-  document.body.classList.toggle("sheet-open", !!sel);
-  if (!sel) { sh.hidden = true; return; }
-  const v = sel, sc = v.kind === "sc";
-  if (v.kind === "bus") return busSheet(v);
+  const sh = $("#sheet"), v = sel;
+  document.body.classList.toggle("sheet-open", !!v);
+  sh.hidden = !v;
+  if (v) setHTML(sh, v.kind === "bus" ? busCard(v) : vehicleCard(v));
+  updateDirections();
+}
+const cardHead = (badge, title, dest) => `<div class="sh-head">${badge}
+    <div class="sh-title">${title}${dest ? `<span class="to">→ ${esc(dest)}</span>` : ""}</div>
+    <button class="x" type="button" data-close aria-label="Close">×</button></div>`;
+const gpsText = v => `GPS ${v.age < 90 ? v.age + " s" : Math.round(v.age / 60) + " min"} ago${v.speed > 3 ? `, ${Math.round(v.speed)} km/h` : ", stopped"}`;
+function vehicleCard(v) { // a streetcar or a train
+  const sc = v.kind === "sc", turn = v.turn;
   const badge = sc ? `<span class="badge" style="background:var(--sc);color:#fff">${esc(v.route)}</span>`
                    : `<span class="badge" style="background:${v.color};color:${v.text}">${esc(v.line)}</span>`;
   const dir = v.dirName ? (sc ? `${v.dirName}bound` : v.dirName) : "";
   const stopName = v.stop ? (sc ? shortStop(v.stop.title) : v.stop.title) : "";
   let big, cls = "ok";
-  const turn = v.turn;
   if (turn && turn.beforeYou) { big = `Turns back at ${esc(turn.at)} before reaching you`; cls = "turn"; }
   else if (v.approaching && v.eta != null && v.stop) big = v.eta <= 0 ? `At ${esc(stopName)} now` : `Reaches ${esc(stopName)} in ${v.eta} min`;
   else if (v.approaching) big = "Coming toward you";
   else if (v.approaching === false) { big = sc ? "Moving away" : `Past ${esc(stopName)}`; cls = "away"; }
   else { big = "Direction unknown"; cls = "away"; }
-  const brg = bearing(last.pos, v);
-  const meta = [`${sc ? "" : "~"}${fmtDist(v.d)} ${compass(brg)} of you`];
-  if (sc) meta.push(gpsText(v));
-  else meta.push("position estimated from TTC next-train times");
+  const meta = [`${sc ? "" : "~"}${fmtDist(v.d)} ${compass(bearing(last.pos, v))} of you`, sc ? gpsText(v) : "position estimated from TTC next-train times"];
   const verify = sc ? `<div class="sh-id"><span class="chip ok">✓ Streetcar</span>${turn ? ` <span class="chip warn">↩\uFE0E Short turn</span>` : ""}${v.noTrip ? ` <span class="chip muted">No trip</span>` : ""}
     car <b>${esc(v.id)}</b>${v.here ? " · the number on the one in front of you should match" : ""}</div>` : "";
   const tripNote = v.noTrip ? `<div class="sh-note">TTC's feed has this car on no trip, so no destination or arrival time. It may be out of service, or just not signed in.</div>` : "";
   const turnNote = turn ? `<div class="sh-turn">${turn.beforeYou ? "" : `↩\uFE0E Turns back at ${esc(turn.at)}. `}Doesn't go on to ${esc(turn.usual || "the end of the line")}.</div>` : "";
-  setHTML(sh, `<div class="sh-head">${badge}
-      <div class="sh-title">${esc(v.routeName || "")}${dir ? ` · ${esc(dir)}` : ""}${v.dest ? `<span class="to">→ ${esc(v.dest)}</span>` : ""}</div>
-      <button class="x" type="button" data-close aria-label="Close">×</button></div>
+  return `${cardHead(badge, `${esc(v.routeName || "")}${dir ? ` · ${esc(dir)}` : ""}`, v.dest)}
     ${verify}<div class="sh-big ${cls}">${big}</div>${turnNote}${tripNote}
-    <div class="sh-meta">${meta.join(" · ")}</div>${directionsHTML(v, stopName)}`);
-  sh.hidden = false;
-  updateDirections();
+    <div class="sh-meta">${meta.join(" · ")}</div>${directionsHTML(v, stopName)}`;
+}
+function busCard(v) {
+  return `${cardHead(`<span class="badge" style="background:#33413c;color:#cfd8d4">${esc(v.route)}</span>`,
+      esc(v.routeName || "Route " + v.route) + (v.dirName ? ` · ${esc(v.dirName)}bound` : ""), v.dest)}
+    <div class="sh-id"><span class="chip warn">✕ Replacement bus</span> bus <b>${esc(v.id)}</b></div>
+    <div class="sh-big busbig">Not a streetcar</div>
+    <div class="sh-meta">${fmtDist(v.d)} ${compass(bearing(last.pos, v))} of you · ${gpsText(v)}</div>
+    <div class="sh-meta" style="margin-top:6px">TTC is running this bus under streetcar route ${esc(v.route)}. It never counts toward the 5 nearest.</div>`;
 }
 
 // Where to stand to catch it: the stop on its route (its direction) nearest you, or the station.
@@ -941,29 +971,13 @@ function updateDirections() { // the arrow points where the radar shows the stop
   const txt = [`${fmtDist(+d.dataset.m)} ${where}`, d.dataset.side, +d.dataset.walk > 1 && `${d.dataset.walk} min walk`].filter(Boolean).join(" · ");
   const sp = d.querySelector(".txt span"); if (sp.textContent !== txt) sp.textContent = txt;
 }
-const gpsText = v => `GPS ${v.age < 90 ? v.age + " s" : Math.round(v.age / 60) + " min"} ago${v.speed > 3 ? `, ${Math.round(v.speed)} km/h` : ", stopped"}`;
-function busSheet(v) {
-  const sh = $("#sheet"), brg = bearing(last.pos, v);
-  const dir = v.dirName ? ` · ${esc(v.dirName)}bound` : "";
-  setHTML(sh, `<div class="sh-head"><span class="badge" style="background:#33413c;color:#cfd8d4">${esc(v.route)}</span>
-      <div class="sh-title">${esc(v.routeName || "Route " + v.route)}${dir}${v.dest ? `<span class="to">→ ${esc(v.dest)}</span>` : ""}</div>
-      <button class="x" type="button" data-close aria-label="Close">×</button></div>
-    <div class="sh-id"><span class="chip warn">✕ Replacement bus</span> bus <b>${esc(v.id)}</b></div>
-    <div class="sh-big busbig">Not a streetcar</div>
-    <div class="sh-meta">${fmtDist(v.d)} ${compass(brg)} of you · ${gpsText(v)}</div>
-    <div class="sh-meta" style="margin-top:6px">TTC is running this bus under streetcar route ${esc(v.route)}. It never counts toward the 5 nearest.</div>`);
-  sh.hidden = false;
-}
-
 const LEGEND = `<span class="lg"><i class="on"></i><b>coming</b><i class="off"></i><b>moving away</b></span>`;
 const LEGEND_TURN = `<span class="lg"><i class="st"></i><b>short turn</b></span>`;
 function setHint() {
-  const h = $("#hint");
-  if (!last) h.textContent = "";
-  else if (!last.top.length) h.textContent = "Nothing found nearby";
-  else if (compassWaiting()) h.textContent = "Tap anywhere to turn on the compass";
-  else if (last.top.some(v => v.turn)) h.innerHTML = LEGEND + LEGEND_TURN; // no room for the tip on one line
-  else h.innerHTML = LEGEND + (tapped() ? "" : "· tap a dot for details");
+  setHTML($("#hint"), !last ? "" : !last.top.length ? "Nothing found nearby"
+    : compassWaiting() ? "Tap anywhere to turn on the compass"
+    : last.top.some(v => v.turn) ? LEGEND + LEGEND_TURN // no room for the tip on one line
+    : LEGEND + (disk.get("tapped") ? "" : "· tap a dot for details"));
 }
 
 // ---- compass: turn the radar so up is the way you're facing ----------------
@@ -971,8 +985,7 @@ function setHint() {
 const DECL = -10.1;
 const ORIENT = typeof DeviceOrientationEvent !== "undefined";
 const NEEDS_PERM = !NATIVE && ORIENT && typeof DeviceOrientationEvent.requestPermission === "function"; // iOS Safari
-const pref = (k, d) => { try { const v = localStorage.getItem("railsonar." + k); return v == null ? d : v === "1"; } catch { return d; } };
-let headUp = pref("headup", true); // you want the radar to turn with the phone
+let headUp = !!(disk.get("headup") ?? true); // you want the radar to turn with the phone
 let heading = null;                // true heading of the top of the screen, from the latest reading
 let dispH = 0;                     // heading the radar is drawn at; eases toward the reading
 let permAsked = false, compassDenied = false, noSensor = false, frame = 0;
@@ -992,7 +1005,7 @@ function setHeading(h) { // true heading of the top of the screen (the iPhone ap
   if (!isFinite(h)) return;
   const first = heading == null;
   heading = norm(h);
-  if (first) { updateCompassUI(); setHint(); if (headUp) { renderSheet(); render(false); } }
+  if (first) { updateCompassUI(); if (headUp) redraw(); else setHint(); }
   kick();
 }
 function listen() { // (re)attach: WebKit only starts delivering to listeners added once access is granted
@@ -1035,77 +1048,71 @@ function showStatus() { // when the ping was made, how well the phone knows wher
   $("#status").innerHTML = notes.join(" · ");
 }
 async function ping() {
-  if (busy) return; busy = true; lastPing = Date.now();
+  if (busy) return; busy = true; lastPing = Date.now(); asked = new Map();
   const t0 = Date.now();
   document.body.classList.add("scanning"); sweepStart();
   $("#status").textContent = "Pinging…";
   try {
-    const feed = streetcarFeed(); feed.catch(() => {}); // doesn't depend on where you are: fetch while location settles
-    const pos = await getPosition();
+    const feed = streetcarFeed(); feed.catch(() => {});
+    // Head start: while GPS is still settling on a fix that is already close, fetch for that spot. The ping proper
+    // then asks mostly the same questions a moment later, and the answers are already in (see once).
+    const pos = await getPosition(rough => gather(rough, feed).then(f => streetcarEtas(f.top)).catch(() => {}));
     $("#status").textContent = "Pinging…";
-    const lines = lineDistances(pos);
-    const [sc, tr] = await Promise.allSettled([streetcars(pos, feed), trains(pos, lines.filter(l => l.near <= NEAR_LINE))]);
-    let all = [...(sc.status === "fulfilled" ? sc.value.cars : []), ...(tr.status === "fulfilled" ? tr.value : [])]
-      .sort((a, b) => a.d - b.d);
-    // no distance cap: check farther lines whose trains could still be among the 5 nearest
-    const d5 = all.length >= SHOW ? all[SHOW - 1].d : Infinity;
-    const extra = lines.filter(l => l.near > NEAR_LINE && l.near - 1500 < d5);
-    if (extra.length) all = all.concat(await trains(pos, extra).catch(() => [])).sort((a, b) => a.d - b.d);
-    const top = all.slice(0, SHOW);
-    const close = sc.status === "fulfilled" ? sc.value.buses.filter(b => b.d <= VERIFY_M).sort((a, b) => a.d - b.d) : [];
-    await Promise.all([describeStreetcars(pos, top.filter(v => v.kind === "sc"), true, sc.value ? sc.value.cars : []).catch(() => {}),
-      describeStreetcars(pos, close, false).catch(() => {})]);
-    const far = top.length ? top[top.length - 1].d : 0;
-    const busesNear = sc.status === "fulfilled" ? sc.value.buses.filter(b => b.d <= Math.max(far * 1.2, 500)).length : 0;
-
+    const found = await gather(pos, feed), etas = streetcarEtas(found.top).catch(() => false);
     const wait = MIN_SCAN_MS - (Date.now() - t0); if (wait > 0) await sleep(wait);
-    const prev = sel && keyOf(sel);
-    last = { pos, top, ctx: all.slice(SHOW), close };
-    pinged = pos.live ? { lat: pos.lat, lon: pos.lon, acc: pos.acc, t: Date.now() } : null; recentred = Date.now();
-    sel = prev ? [...top, ...close].find(v => keyOf(v) === prev) || null : null;
-    // something right next to you (the vehicle at your stop?) → open its card so you can check its number
-    const here = [...top, ...close].filter(v => v.kind !== "train" && v.d <= HERE_M + Math.min(pos.acc || 0, 40)).sort((a, b) => a.d - b.d)[0];
-    if (here && !sel) { here.here = true; sel = here; }
-    document.body.classList.remove("scanning");
-    renderSheet(); render(true); setHint();
-    sweepEnd(reveal ? SWEEP_MS + 40 : 0);
-
-    last.meta = { time: new Date().toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit", timeZone: "America/Toronto" }),
-      busesNear, scDown: sc.status === "rejected", trDown: tr.status === "rejected" };
-    showStatus(); showWhere();
+    show(found);
+    etas.then(any => { if (any && last === found) redraw(); }); // arrival times fill in when TTC answers
   } catch (e) {
     document.body.classList.remove("scanning"); sweepEnd(0);
     $("#status").innerHTML = `<span class="warn">${esc(e.message)}</span>`;
   } finally { busy = false; }
   refine(); // a sharper fix may have arrived while this ping was running
 }
+function show(found) {
+  const prev = sel && keyOf(sel), { pos, top, close } = found, marked = [...top, ...close];
+  last = found;
+  last.meta.time = new Date().toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit", timeZone: "America/Toronto" });
+  pinged = pos.live ? { lat: pos.lat, lon: pos.lon, acc: pos.acc, t: Date.now() } : null; recentred = Date.now();
+  sel = prev ? marked.find(v => keyOf(v) === prev) || null : null;
+  // something right next to you (the vehicle at your stop?) → open its card so you can check its number
+  const here = marked.filter(v => v.kind !== "train" && v.d <= HERE_M + Math.min(pos.acc || 0, 40)).sort(byDist)[0];
+  if (here && !sel) { here.here = true; sel = here; }
+  document.body.classList.remove("scanning");
+  redraw(true);
+  sweepEnd(reveal ? SWEEP_MS + 40 : 0);
+  showStatus(); showWhere();
+}
+// The card first: the radar is laid out in the room the card leaves.
+function redraw(animate = false) { renderSheet(); render(animate); setHint(); }
 
 // ---- events ---------------------------------------------------------------
+function select(v) { sel = v; redraw(); } // open a marker's card, or (null) close the one that's open
 $("#ping").addEventListener("click", e => { e.stopPropagation(); ping(); });
 $("#radar").addEventListener("click", e => {
   const g = e.target.closest(".blip[data-i],.blip[data-b]");
-  sel = g && last ? (g.dataset.b != null ? last.close[+g.dataset.b] : last.top[+g.dataset.i]) : null;
-  if (sel) { try { localStorage.setItem("railsonar.tapped", "1"); } catch {} $("#info").hidden = true; }
-  renderSheet(); render(false); setHint();
+  const v = g && last ? (g.dataset.b != null ? last.close[+g.dataset.b] : last.top[+g.dataset.i]) : null;
+  if (v) { disk.set("tapped", 1); $("#info").hidden = true; }
+  select(v);
 });
-$("#sheet").addEventListener("click", e => { if (e.target.closest("[data-close]")) { sel = null; renderSheet(); render(false); } });
+$("#sheet").addEventListener("click", e => { if (e.target.closest("[data-close]")) select(null); });
 $("#info").addEventListener("click", e => { if (e.target.closest("[data-close]")) $("#info").hidden = true; });
 $("#infoBtn").addEventListener("click", () => {
   const info = $("#info"); info.hidden = !info.hidden;
-  if (!info.hidden) showWhere();
-  if (!info.hidden && sel) { sel = null; renderSheet(); render(false); }
+  if (info.hidden) return;
+  showWhere();
+  if (sel) select(null);
 });
 // iOS only grants compass access from a tap, so the first tap anywhere asks (once per Safari session)
 document.addEventListener("click", () => { if (compassWaiting()) { startCompass(); updateCompassUI(); } }, true);
 $("#compassBtn").addEventListener("click", e => {
   e.stopPropagation();
   headUp = !headingMode();
-  try { localStorage.setItem("railsonar.headup", headUp ? "1" : "0"); } catch {}
+  disk.set("headup", headUp);
   if (headUp) {
     startCompass();
     if (compassDenied) $("#status").innerHTML = `<span class="warn">Compass access was declined. Quit Safari and reopen it to be asked again.</span>`;
   }
-  updateCompassUI(); setHint(); renderSheet(); render(false); kick();
+  updateCompassUI(); redraw(); kick();
 });
 addEventListener("resize", () => render(false));
 document.addEventListener("visibilitychange", () => {
