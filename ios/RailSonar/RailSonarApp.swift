@@ -1,8 +1,10 @@
 // Rail Sonar — personal iPhone app.
 //
 // A full-screen web view of the same page that's on GitHub Pages (built from web/), so every deploy updates
-// the app with no reinstall: it fetches the latest page at launch and after a long break. The app supplies location and compass heading itself (Core Location), so the page
-// never shows a web permission prompt: iOS asks for location once, the first time the app runs.
+// the app with no reinstall: it fetches the latest page at launch and after a long break. The app supplies location
+// and compass heading itself (Core Location), so the page never shows a web permission prompt: iOS asks for location
+// once, the first time the app runs. It also plays the haptics the page asks for (Haptics, below), which a web page
+// in Safari cannot do.
 
 import CoreLocation
 import SwiftUI
@@ -47,6 +49,7 @@ final class Shell: NSObject, CLLocationManagerDelegate, WKNavigationDelegate, WK
         // tells the page to take location + heading from the app instead of asking the browser
         config.userContentController.addUserScript(
             WKUserScript(source: "window.RAIL_NATIVE = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        config.userContentController.add(Haptics(), name: "haptic") // window.webkit.messageHandlers.haptic
         web = WKWebView(frame: .zero, configuration: config)
         super.init()
         web.isOpaque = false
@@ -165,5 +168,53 @@ final class Shell: NSObject, CLLocationManagerDelegate, WKNavigationDelegate, WK
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if let url = navigationAction.request.url { UIApplication.shared.open(url) }
         return nil
+    }
+}
+
+/// Haptics for the page. Safari gives a web page no way to the Taptic Engine; this app does. The page decides what
+/// to play and when (a tap as the radar line reaches each marker, and so on: see "haptics" in web/index.html), and
+/// this only plays it, so how the app feels changes with a deploy and needs no reinstall.
+///
+///     window.webkit.messageHandlers.haptic.postMessage(m), where m is one of
+///       { impact: "light" | "medium" | "heavy" | "soft" | "rigid", intensity: 0...1 }
+///       { notify: "success" | "warning" | "error" }
+///       { selection: true }
+///       { prepare: true }    wakes the Taptic Engine so the taps that follow in the next seconds are on time
+///
+/// iOS plays nothing when Settings → Sounds & Haptics → System Haptics is off.
+@MainActor
+final class Haptics: NSObject, WKScriptMessageHandler {
+    private let impacts: [String: UIImpactFeedbackGenerator]
+    private let notification = UINotificationFeedbackGenerator()
+    private let selection = UISelectionFeedbackGenerator()
+
+    override init() {
+        impacts = [
+            "light": UIImpactFeedbackGenerator(style: .light), "medium": UIImpactFeedbackGenerator(style: .medium),
+            "heavy": UIImpactFeedbackGenerator(style: .heavy), "soft": UIImpactFeedbackGenerator(style: .soft),
+            "rigid": UIImpactFeedbackGenerator(style: .rigid),
+        ]
+        super.init()
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let m = message.body as? [String: Any] else { return }
+        if let style = m["impact"] as? String, let generator = impacts[style] {
+            let intensity = (m["intensity"] as? Double) ?? 1
+            generator.impactOccurred(intensity: CGFloat(min(1, max(0, intensity))))
+        } else if let kind = m["notify"] as? String {
+            switch kind {
+            case "success": notification.notificationOccurred(.success)
+            case "warning": notification.notificationOccurred(.warning)
+            case "error": notification.notificationOccurred(.error)
+            default: break
+            }
+        } else if m["selection"] != nil {
+            selection.selectionChanged()
+        } else if m["prepare"] != nil {
+            impacts.values.forEach { $0.prepare() }
+            notification.prepare()
+            selection.prepare()
+        }
     }
 }

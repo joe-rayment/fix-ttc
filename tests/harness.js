@@ -57,14 +57,18 @@ async function record(page, store) {
 }
 
 // A phone with optional iOS-style compass permission and/or the iPhone app bridge.
+// taptic: the app's haptic bridge exists, and what the page asks it to play is recorded in __t.haptics, each with the
+// moment it was asked (on the page's animation clock). Defaults to on in the app; can be forced on to show a plain
+// web page never uses it.
 // fixes: what the phone's location watch reports, as [msAfterAsked, lat, lon, accuracyM, ageMs?] (omit = any ask counts as a prompt)
-async function phone(browser, { ios = false, native = false, device = "iPhone 13", reducedMotion = "no-preference", fixes = null, viewport = null } = {}) {
+async function phone(browser, { ios = false, native = false, taptic = native, device = "iPhone 13", reducedMotion = "no-preference", fixes = null, viewport = null } = {}) {
   const ctx = await browser.newContext({ ...devices[device], reducedMotion, ...(viewport ? { viewport } : {}) });
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
-  await page.addInitScript(({ ios, native, fixes }) => {
-    window.__t = { geo: 0, perm: 0 };
+  await page.addInitScript(({ ios, native, taptic, fixes }) => {
+    window.__t = { geo: 0, perm: 0, haptics: [] };
+    if (taptic) window.webkit = { messageHandlers: { haptic: { postMessage: m => window.__t.haptics.push({ ...m, at: document.timeline.currentTime }) } } };
     const g = navigator.geolocation;
     if (g) g.getCurrentPosition = () => { window.__t.geo++; }; // a call here = a browser location prompt
     if (g) g.watchPosition = ok => {
@@ -82,7 +86,7 @@ async function phone(browser, { ios = false, native = false, device = "iPhone 13
       Object.defineProperty(e, "webkitCompassHeading", { value: h });
       dispatchEvent(e);
     };
-  }, { ios, native, fixes });
+  }, { ios, native, taptic, fixes });
   return { ctx, page, errors };
 }
 

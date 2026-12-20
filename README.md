@@ -34,9 +34,9 @@ The time is all network: drawing the radar takes about a millisecond. So a ping 
 | | What | Updates |
 |---|---|---|
 | `web/` | **Everything shared**: the radar, data, feeds, UI. This is the website *and* what the app shows. | Push to `main` → tested → live on Pages → the app picks it up on next launch |
-| `ios/` | Native shell only (~150 lines): full-screen web view + Core Location for position and compass | Push → compiled in CI; reinstall (or TestFlight) only when this changes |
+| `ios/` | Native shell only (~200 lines): full-screen web view + Core Location for position and compass + the Taptic Engine | Push → compiled in CI; reinstall (or TestFlight) only when this changes |
 
-The page detects the app (`window.RAIL_NATIVE`) and takes location/heading from it instead of asking the browser; otherwise the two are identical.
+The page detects the app (`window.RAIL_NATIVE`) and takes location/heading from it instead of asking the browser, and asks it to play haptics (which Safari can't); otherwise the two are identical.
 
 ## Deploy pipeline (GitHub Actions)
 - **`.github/workflows/web.yml`**: on every push/PR touching `web/`, `tests/` or the build: builds `_site/` (stamps the commit + date, shown at the bottom of the ⓘ panel, and puts `rail-lines.js` inside the page) and runs the end-to-end tests on an emulated iPhone, with TTC feeds replayed from `tests/fixtures/` so results don't depend on live traffic. On `main`, a green run deploys `_site/` to GitHub Pages. A red run deploys nothing.
@@ -47,7 +47,7 @@ Pages is set to **Settings → Pages → Source: GitHub Actions** (if it's ever 
 Locally: `npm test` (needs `npm ci && npx playwright install chromium` once), `npm run serve` to try `_site/` in a browser, `npm run record` to re-record the feed fixtures after changing what the page requests.
 
 ## iPhone app (personal, no prompts)
-`ios/` gets location and compass from iOS directly, so nothing asks for permission after the first run and private browsing doesn't matter. Setup: [ios/README.md](ios/README.md).
+`ios/` gets location and compass from iOS directly, so nothing asks for permission after the first run and private browsing doesn't matter. It also has haptics: each marker taps as the radar line reaches it (crisp = coming toward you, soft = moving away, harder = nearer), and the vehicle right beside you gets iOS's "success" taps if it's a real streetcar, "warning" taps if it's a replacement bus. Setup and the full list: [ios/README.md](ios/README.md).
 
 ## Install on iPhone (web)
 1. Open https://joe-rayment.github.io/fix-ttc/ in **Safari** → Share → **Add to Home Screen**. Allow location.

@@ -169,6 +169,9 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
     ~20–50 m when moving.</p>
   <p>Train positions are estimated from TTC's next-train times (marked ~).
     Data © Toronto Transit Commission.</p>
+  <p id="feel" hidden>In the app, each dot taps as the radar line reaches it: crisp if it's coming toward you, soft if it's moving
+    away, harder the nearer it is. The vehicle right beside you has its own pattern: iOS's “success” taps if it's a real
+    streetcar, its “warning” taps if it's a replacement bus. Taps follow iOS's System Haptics setting.</p>
   <p id="where"></p>
   <p class="build" id="build"></p>
 </section>
@@ -598,6 +601,7 @@ let busy = false, lastPing = 0;
 const colorOf = v => v.kind === "sc" ? "var(--sc)" : v.kind === "bus" ? "#8a9a94" : v.color;
 const labelOf = v => v.kind === "train" ? v.line : v.route;
 const keyOf = v => v.kind === "train" ? null : v.kind + v.id;
+const isAway = v => v.approaching === false || !!(v.turn && v.turn.beforeYou); // moving away, or turns back before reaching you: drawn hollow
 
 const safeEl = Object.assign(document.createElement("div"), { style: "position:fixed;visibility:hidden;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)" });
 document.body.appendChild(safeEl);
@@ -688,7 +692,7 @@ function blipHTML(it) {
       <rect x="-8.5" y="-8.5" width="17" height="17" rx="3" fill="#06110d" stroke="#8a9a94" stroke-width="2.4"/>
       <path d="M-4,-4 L4,4 M4,-4 L-4,4" stroke="#8a9a94" stroke-width="2.2" stroke-linecap="round"/>
       ${lbl(" buslbl", "")}</g>`;
-  const c = colorOf(v), turn = v.turn, away = v.approaching === false || !!(turn && turn.beforeYou);
+  const c = colorOf(v), turn = v.turn, away = isAway(v);
   const arrow = v.heading == null ? "" : away
     ? `<path class="dir" d="M0,-21 L5.5,-12.5 L-5.5,-12.5 Z" fill="none" stroke="${c}" stroke-width="1.8" stroke-linejoin="round"/>`
     : `<path class="dir" d="M0,-22 L6.5,-12 L-6.5,-12 Z" fill="${c}"/>`;
@@ -803,16 +807,48 @@ function ghostsOf() { // the last ping's dots, where they are on screen now, to 
   });
   return out;
 }
+const lineReaches = a => ((a - reveal.phi + 360) % 360) / 360 * SWEEP_MS; // ms after the reveal began that the line is at angle a
 function sweepReveal(svg, items) {
-  const when = a => ((a - reveal.phi + 360) % 360) / 360 * SWEEP_MS; // ms after the reveal began that the line is at a
   const run = (el, opacity, delay) => {
     const an = el.animate({ opacity }, { duration: 160, delay, fill: opacity[0] ? "forwards" : "backwards", easing: "ease-out" });
     an.startTime = reveal.t; // on the line's clock; also keeps a re-render mid-sweep in step
   };
-  items.forEach(it => run(it.el, [0, 1], when(clockAngle(it.x, it.y))));
-  svg.querySelectorAll("#rot .ctx").forEach(n => run(n, [0, 1], when(clockAngle(...ctxAt(n)))));
+  items.forEach(it => run(it.el, [0, 1], lineReaches(clockAngle(it.x, it.y))));
+  svg.querySelectorAll("#rot .ctx").forEach(n => run(n, [0, 1], lineReaches(clockAngle(...ctxAt(n)))));
   const old = svg.querySelectorAll("#ghosts > *");
-  reveal.ghosts.forEach((gh, k) => old[k] && run(old[k], [1, 0], when(gh.a)));
+  reveal.ghosts.forEach((gh, k) => old[k] && run(old[k], [1, 0], lineReaches(gh.a)));
+}
+
+// ---- haptics: in the iPhone app, each marker taps as the radar line reaches it ---------------------------------
+// Only the app can do this: Safari gives a web page no way to the iPhone's Taptic Engine. The app plays whatever
+// the page asks for (ios/RailSonarApp.swift, Haptics), so what it feels like is decided here and changes with a
+// deploy, no reinstall. iOS itself plays nothing when Settings → Sounds & Haptics → System Haptics is off.
+//   coming toward you: a crisp tap · moving away: a soft one · the nearer, the harder · a replacement bus: faint
+//   the vehicle right beside you: iOS's "success" pattern if it's a streetcar, "warning" if it's a replacement bus
+const taptic = () => NATIVE && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.haptic;
+function feel(m) { const h = taptic(); if (h) try { h.postMessage(m); } catch {} }
+const nearness = d => +Math.min(1, Math.max(0.35, 1 - 0.3 * Math.log10(Math.max(d, 20) / 20))).toFixed(2); // 20 m: 1 · 200 m: 0.7 · 2 km: 0.4
+const tapOf = v => v.here ? { notify: v.kind === "bus" ? "warning" : "success" }
+  : v.kind === "bus" ? { impact: "light", intensity: 0.35 }
+  : { impact: isAway(v) ? "soft" : "rigid", intensity: nearness(v.d) };
+// Vehicles along one street are in one direction from you, so the line reaches them together: taps closer than
+// TAP_GAP are played as one, for the one that matters most (beside you, then coming, then the nearest).
+const TAP_GAP = 70; // ms
+const tapWeight = m => m.notify ? 3 : m.impact === "rigid" ? 1 + m.intensity : m.impact === "soft" ? m.intensity : 0;
+let taps = [];
+const noTaps = () => { taps.forEach(clearTimeout); taps = []; };
+function feelReveal(items) { // call once per ping, right after its markers are drawn
+  noTaps();
+  if (!taptic() || !items.length) return;
+  if (!reveal) return feel(tapOf((items.find(it => it.v.here) || items[0]).v)); // no line to follow (Reduce Motion): one tap, for the nearest
+  feel({ prepare: true });
+  const now = document.timeline.currentTime, due = [];
+  for (const d of items.map(it => ({ at: reveal.t + lineReaches(clockAngle(it.x, it.y)), m: tapOf(it.v) })).sort((a, b) => a.at - b.at)) {
+    const prev = due[due.length - 1];
+    if (!prev || d.at - prev.at >= TAP_GAP) due.push(d);
+    else if (tapWeight(d.m) > tapWeight(prev.m)) prev.m = d.m;
+  }
+  taps = due.map(d => setTimeout(feel, Math.max(0, d.at - now), d.m));
 }
 
 const SPOKES = [0, 16, -16, 32, -32, 48, -48, 64, -64, 80, -80, 100, -100, 120, -120, 140, -140, 160, -160, 180]; // ° from straight up: where a ring's label may sit
@@ -1049,6 +1085,7 @@ function showStatus() { // when the ping was made, how well the phone knows wher
 }
 async function ping() {
   if (busy) return; busy = true; lastPing = Date.now(); asked = new Map();
+  feel({ prepare: true });
   const t0 = Date.now();
   document.body.classList.add("scanning"); sweepStart();
   $("#status").textContent = "Pinging…";
@@ -1065,6 +1102,7 @@ async function ping() {
   } catch (e) {
     document.body.classList.remove("scanning"); sweepEnd(0);
     $("#status").innerHTML = `<span class="warn">${esc(e.message)}</span>`;
+    feel({ notify: "error" });
   } finally { busy = false; }
   refine(); // a sharper fix may have arrived while this ping was running
 }
@@ -1079,6 +1117,7 @@ function show(found) {
   if (here && !sel) { here.here = true; sel = here; }
   document.body.classList.remove("scanning");
   redraw(true);
+  feelReveal(view.items);
   sweepEnd(reveal ? SWEEP_MS + 40 : 0);
   showStatus(); showWhere();
 }
@@ -1087,11 +1126,11 @@ function redraw(animate = false) { renderSheet(); render(animate); setHint(); }
 
 // ---- events ---------------------------------------------------------------
 function select(v) { sel = v; redraw(); } // open a marker's card, or (null) close the one that's open
-$("#ping").addEventListener("click", e => { e.stopPropagation(); ping(); });
+$("#ping").addEventListener("click", e => { e.stopPropagation(); if (!busy) feel({ impact: "medium", intensity: 0.8 }); ping(); });
 $("#radar").addEventListener("click", e => {
   const g = e.target.closest(".blip[data-i],.blip[data-b]");
   const v = g && last ? (g.dataset.b != null ? last.close[+g.dataset.b] : last.top[+g.dataset.i]) : null;
-  if (v) { disk.set("tapped", 1); $("#info").hidden = true; }
+  if (v) { disk.set("tapped", 1); $("#info").hidden = true; feel({ selection: true }); }
   select(v);
 });
 $("#sheet").addEventListener("click", e => { if (e.target.closest("[data-close]")) select(null); });
@@ -1107,7 +1146,7 @@ document.addEventListener("click", () => { if (compassWaiting()) { startCompass(
 $("#compassBtn").addEventListener("click", e => {
   e.stopPropagation();
   headUp = !headingMode();
-  disk.set("headup", headUp);
+  disk.set("headup", headUp); feel({ selection: true });
   if (headUp) {
     startCompass();
     if (compassDenied) $("#status").innerHTML = `<span class="warn">Compass access was declined. Quit Safari and reopen it to be asked again.</span>`;
@@ -1116,10 +1155,11 @@ $("#compassBtn").addEventListener("click", e => {
 });
 addEventListener("resize", () => render(false));
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState !== "visible") return watchStop(); // no GPS while you're not looking
+  if (document.visibilityState !== "visible") { noTaps(); return watchStop(); } // no GPS, no taps, while you're not looking
   if (Date.now() - lastPing > 30000) ping(); else if (pinged) watchStart();
 });
 if (ORIENT && !NATIVE) listen();
+$("#feel").hidden = !taptic();
 $("#build").textContent = `Build ${document.querySelector('meta[name="build"]').content}${NATIVE ? " · iPhone app" : ""}`;
 updateCompassUI();
 render(false);

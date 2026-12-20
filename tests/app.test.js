@@ -673,10 +673,171 @@ test("iPhone app: location and compass come from the app, no prompts", async () 
   await done(t);
 });
 
-test("iPhone app: location turned off says how to fix it", async () => {
+test("iPhone app: location turned off says how to fix it, with the error haptic", async () => {
   const t = await boot("king-spadina", { native: true });
   await t.page.goto(site.url);
   await t.page.evaluate(() => railNative.denied());
   await t.page.waitForFunction(() => /Location is off/.test(document.querySelector("#status").textContent), null, { timeout: 10000 });
+  assert.deepEqual(await played(t.page), [{ notify: "error" }]);
+  await done(t);
+});
+
+// ---- haptics: the app plays what the page asks its bridge for (recorded by the harness, with when) ----
+const played = async (page, withTimes = false) => (await page.evaluate(() => __t.haptics)).filter(m => !m.prepare)
+  .map(({ at, ...m }) => withTimes ? { ...m, at } : m);
+// Opens the app at a scenario and returns its markers as the ping lands: what each is, and the moment the radar
+// line reaches it (when its fade-in starts, on the same clock the harness stamps haptics with).
+async function openApp(name, opts = {}) {
+  const t = await boot(name, { native: true, ...opts });
+  await t.page.goto(site.url);
+  await t.page.evaluate(({ lat, lon }) => railNative.position(lat, lon, 8, Date.now()), scenarios[name]);
+  t.marks = await marksOf(t.page);
+  return t;
+}
+// the markers of the ping that lands after `since` (on the page's animation clock)
+const marksOf = async (page, since = -1) => (await page.waitForFunction(since => document.querySelector(".blip[data-i]") && (reveal ? reveal.t > since : since < 0)
+  && view.items.map(it => {
+    const a = it.el.getAnimations()[0];
+    return { id: it.v.id || `line ${it.v.line}`, kind: it.v.kind, d: it.v.d, hollow: it.el.classList.contains("away"),
+      at: a ? a.startTime + a.effect.getTiming().delay : null };
+  }), since, { timeout: 15000 })).jsonValue();
+const LATE = 60; // ms a tap may trail the line (timers in a busy test browser; on a phone it's a few ms)
+
+test("iPhone app: each marker taps as the radar line reaches it: crisp if coming, soft if moving away, harder if nearer", async () => {
+  for (const name of Object.keys(scenarios)) {
+    const t = await openApp(name), p = t.page;
+    assert.ok(t.marks.length >= 5 && t.marks.every(m => m.at != null), "every marker has a moment the line reaches it");
+    await p.waitForTimeout(2100); // the line's one turn
+    const taps = await played(p, true);
+    assert.ok(taps.length >= 2 && taps.length <= t.marks.length, `${name}: ${taps.length} taps for ${t.marks.length} markers`);
+    for (const [i, tap] of taps.entries()) {
+      assert.ok(tap.impact && tap.intensity >= 0.35 && tap.intensity <= 1, `${name}: ${JSON.stringify(tap)}`);
+      assert.ok(t.marks.some(m => tap.at - m.at > -5 && tap.at - m.at < LATE), `${name}: a tap at ${tap.at.toFixed(0)} with the line at no marker`);
+      if (i) assert.ok(tap.at - taps[i - 1].at > 45, `${name}: taps ${(tap.at - taps[i - 1].at).toFixed(0)} ms apart blur together`);
+    }
+    for (const m of t.marks) { // markers the line reaches together share a tap, played when it reaches the first of them
+      assert.ok(taps.some(tap => tap.at - m.at > -75 && tap.at - m.at < LATE), `${name}: no tap for ${m.id}`);
+      if (t.marks.some(o => o !== m && Math.abs(o.at - m.at) < 150)) continue;
+      const mine = taps.filter(tap => Math.abs(tap.at - m.at) < 75); // on its own: its tap says what it is
+      assert.equal(mine.length, 1, `${name}: ${m.id}`);
+      assert.equal(mine[0].impact, m.kind === "bus" ? "light" : m.hollow ? "soft" : "rigid", `${name}: ${m.id} ${JSON.stringify(m)}`);
+      if (m.kind !== "bus") assert.ok(Math.abs(mine[0].intensity - (1 - 0.3 * Math.log10(m.d / 20))) < 0.011, `${name}: ${m.id} at ${m.d.toFixed(0)} m taps at ${mine[0].intensity}`);
+    }
+    // nothing more is played by what follows a ping: arrival times filling in, turning the phone, the radar re-centring
+    await p.evaluate(() => railNative.heading(120));
+    await p.evaluate(({ lat, lon }) => railNative.position(lat + 0.00005, lon, 5, Date.now()), scenarios[name]);
+    await p.waitForTimeout(1200);
+    assert.equal((await played(p)).length, taps.length, `${name}: taps after the sweep`);
+    assert.deepEqual(t.errors, []);
+    await t.ctx.close();
+  }
+  const t = await open("king-spadina", { native: true });
+  assert.deepEqual(await t.page.evaluate(() => [3, 20, 200, 2000, 9000].map(nearness)), [1, 1, 0.7, 0.4, 0.35]);
+  assert.ok(await t.page.$eval("#feel", el => !el.hidden), "ⓘ explains the taps in the app");
+  await done(t);
+});
+
+test("iPhone app: when two markers are reached together the one coming toward you is the tap", async () => {
+  // two cars side by side 300 m up Spadina, one coming and one going: the line reaches them in the same instant
+  const car = (id, dirTag, heading) => ({ id, dirTag, heading, lat: String(scenarios["king-spadina"].lat + 300 / 110540), lon: String(scenarios["king-spadina"].lon) });
+  const t = await openApp("king-spadina", { edit: addCars("510", car("4697", "510_0_510A", "170"), car("4698", "510_1_510A", "350")) });
+  const pair = t.marks.filter(m => m.id === "4697" || m.id === "4698");
+  assert.equal(pair.length, 2);
+  assert.ok(Math.abs(pair[0].at - pair[1].at) < 20 && pair[0].hollow !== pair[1].hollow, JSON.stringify(pair));
+  await t.page.waitForTimeout(2100);
+  const taps = (await played(t.page, true)).filter(tap => Math.abs(tap.at - pair[0].at) < 75);
+  assert.equal(taps.length, 1);
+  assert.equal(taps[0].impact, "rigid", JSON.stringify(taps));
+  assert.deepEqual(t.errors, []);
+  await t.ctx.close();
+});
+
+test("iPhone app: the vehicle right beside you has its own pattern: success for a streetcar, warning for a replacement bus", async () => {
+  const me = scenarios["king-spadina"], beside = { dirTag: "504_0_504Acon", lat: String(me.lat + 3 / 110540), lon: String(me.lon), heading: "74" };
+  for (const [id, want] of [["4696", "success"], ["8999", "warning"]]) {
+    const t = await openApp("king-spadina", { edit: addCars("504", { id, ...beside }) });
+    const m = t.marks.find(m => m.id === id);
+    assert.ok(m && m.d < 5, `${id} is beside you`);
+    assert.match(await sheetText(t.page), id === "4696" ? /✓ Streetcar.*car 4696/ : /✕ Replacement bus.*bus 8999/, "its card is open");
+    await t.page.waitForTimeout(2100);
+    const taps = await played(t.page, true), special = taps.filter(tap => tap.notify);
+    assert.deepEqual(special.map(tap => tap.notify), [want], JSON.stringify(taps));
+    assert.ok(special[0].at - m.at > -75 && special[0].at - m.at < LATE, `played ${(special[0].at - m.at).toFixed(0)} ms from the line reaching it`);
+    assert.deepEqual(t.errors, []);
+    await t.ctx.close();
+  }
+});
+
+test("iPhone app: pressing PING, opening a card and the compass button each give their own tap", async () => {
+  const t = await openApp("king-spadina"), p = t.page;
+  await p.waitForTimeout(2100);
+  const before = (await played(p)).length;
+  await tapEl(p, ".blip[data-i='1']"); await p.waitForTimeout(150);
+  await tapEl(p, "#sheet [data-close]"); await p.waitForTimeout(150); // closing is silent
+  await p.evaluate(() => railNative.heading(90)); await p.waitForTimeout(100);
+  await tapEl(p, "#compassBtn"); await p.waitForTimeout(100);
+  assert.deepEqual((await played(p)).slice(before), [{ selection: true }, { selection: true }]);
+  await tapEl(p, "#ping");
+  await p.waitForFunction(n => __t.haptics.filter(m => !m.prepare).length > n, before + 2);
+  assert.deepEqual((await played(p))[before + 2], { impact: "medium", intensity: 0.8 }, "the press itself, before any marker");
+  assert.ok((await p.evaluate(() => __t.haptics)).some(m => m.prepare), "the Taptic Engine is woken ahead of the taps");
+  assert.deepEqual(t.errors, []);
+  await t.ctx.close();
+});
+
+test("iPhone app: taps still to come are dropped when you leave the app or ping again; a press during a ping adds none", async () => {
+  // leaving mid-sweep (iOS holds a hidden page's timers and would play the rest in a burst when you come back)
+  let t = await openApp("king-spadina"), p = t.page;
+  const left = await p.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    return document.timeline.currentTime;
+  });
+  assert.ok(t.marks.filter(m => m.at > left + 100).length >= 2, "the line had markers still to reach");
+  await p.waitForTimeout(2100);
+  assert.deepEqual((await played(p, true)).filter(tap => tap.at > left + 5), []);
+  assert.deepEqual(t.errors, []);
+  await t.ctx.close();
+
+  // pinging again mid-sweep: the line carries on round, and each marker gets one tap, not the last ping's as well
+  t = await openApp("king-spadina"); p = t.page;
+  const t1 = await p.evaluate(() => reveal.t);
+  await p.waitForTimeout(150);
+  await tapEl(p, "#ping"); await tapEl(p, "#ping"); // the second press lands while the ping is running
+  const again = await marksOf(p, t1), t2 = await p.evaluate(() => reveal.t);
+  assert.ok(t2 > t1 && t2 - t1 < 1500, `pinged again ${(t2 - t1).toFixed(0)} ms into the sweep`);
+  await p.waitForTimeout(2100);
+  const all = await played(p, true), second = all.filter(tap => tap.at > t2 + 1);
+  assert.equal(all.filter(tap => tap.impact === "medium").length, 1, "one tap for the press that started a ping");
+  assert.ok(second.length >= 2 && second.length <= again.length, `${second.length} taps for ${again.length} markers`);
+  for (const [i, tap] of second.entries()) {
+    assert.ok(again.some(m => tap.at - m.at > -75 && tap.at - m.at < LATE), `a tap at ${tap.at.toFixed(0)} with the line at no marker`);
+    if (i) assert.ok(tap.at - second[i - 1].at > 45, `taps ${(tap.at - second[i - 1].at).toFixed(0)} ms apart: the last ping's are still playing`);
+  }
+  assert.deepEqual(t.errors, []);
+  await t.ctx.close();
+});
+
+test("iPhone app with Reduce Motion: no line to follow, so one tap for the nearest", async () => {
+  const t = await openApp("king-spadina", { reducedMotion: "reduce" });
+  await t.page.waitForTimeout(600);
+  const taps = await played(t.page), nearest = [...t.marks].filter(m => m.kind !== "bus").sort((a, b) => a.d - b.d)[0];
+  assert.equal(taps.length, 1, JSON.stringify(taps));
+  assert.equal(taps[0].impact, nearest.hollow ? "soft" : "rigid");
+  assert.deepEqual(t.errors, []);
+  await t.ctx.close();
+});
+
+test("haptics are the app's only: the website never asks, and an app build without the bridge still works", async () => {
+  let t = await open("king-spadina", { taptic: true }); // a bridge is there, but this is not the app
+  await tapEl(t.page, ".blip[data-i='0']"); await t.page.waitForTimeout(100);
+  await tapEl(t.page, "#ping"); await t.page.waitForFunction(() => !busy); await t.page.waitForTimeout(1800);
+  assert.deepEqual(await t.page.evaluate(() => __t.haptics), []);
+  assert.ok(await t.page.$eval("#feel", el => el.hidden));
+  await done(t);
+  t = await open("king-spadina", { native: true, taptic: false }); // the app as installed before haptics
+  assert.equal(await t.page.locator(".blip[data-i]").count(), 5);
+  assert.ok(await t.page.$eval("#feel", el => el.hidden));
+  await tapEl(t.page, ".blip[data-i='0']"); await t.page.waitForTimeout(100);
   await done(t);
 });

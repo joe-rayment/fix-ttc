@@ -7,6 +7,27 @@ unaffected by Safari private browsing, opens straight into the radar and re-ping
 It loads https://joe-rayment.github.io/fix-ttc/ (built from `web/`), so every deploy updates the app on its next
 launch; only changes to `RailSonarApp.swift` need a reinstall. The plain website keeps working on its own for demos.
 
+## Haptics
+Safari gives a web page no way to the Taptic Engine; the app does. After a ping, each marker taps as the radar
+line reaches it, so you can read the radar without looking:
+
+| You feel | It means |
+|---|---|
+| a crisp tap | a streetcar or train coming toward you; the harder, the nearer |
+| a soft tap | one moving away (the hollow markers) |
+| a faint light tap | a replacement bus near you |
+| iOS's "success" taps | the vehicle right beside you is a real streetcar |
+| iOS's "warning" taps | the vehicle right beside you is a replacement bus |
+| iOS's "error" taps | the ping failed (no location, feeds unreachable) |
+
+PING, opening a marker's card and the compass button tap too. Markers the line reaches together share one tap
+(the one coming toward you wins). With Reduce Motion on there's no line to follow, so a ping gives one tap, for the
+nearest. Nothing plays when Settings → Sounds & Haptics → **System Haptics** is off.
+
+The app only plays what the page asks for (`Haptics` in `RailSonarApp.swift`; the page's side is "haptics" in
+`web/index.html`), so the feel can change with a deploy. Adding the bridge itself was a change to the app:
+**reinstall once** (Run from Xcode, or the next TestFlight build) to get haptics.
+
 ## Install (Mac + Xcode + iPhone)
 1. Install Xcode (Mac App Store) and XcodeGen: `brew install xcodegen`
 2. `cd ios && xcodegen && open RailSonar.xcodeproj`
