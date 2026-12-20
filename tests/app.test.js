@@ -162,12 +162,12 @@ test("a short-turning streetcar is marked ↩ and its card says where it turns b
   const s = await cardOf(t.page, b.i);
   assert.match(s, /↩︎? Short turn/);
   assert.match(s, /Turns back at Queens Quay\. Doesn't go on to Union Station\./);
-  assert.match(s, /Walk to |You're at the /, "it still reaches you, so it says where to catch it");
+  assert.match(s, /Nearest stop: .+ Streetcar: .+ You: /, "its card says where to catch it");
   assert.deepEqual(t.errors, []);
   await t.ctx.close();
 });
 
-test("a short turn that ends before your stop is drawn hollow, with no walking directions", async () => {
+test("a short turn that ends before your stop is drawn hollow, and its card says it turns back before the stop", async () => {
   // you're one stop past King; this car's trip ends at King
   const t = await open("spadina-front", { edit: add510("4691", "510_0_510ki") });
   const b = await blip(t.page, "4691");
@@ -178,7 +178,14 @@ test("a short turn that ends before your stop is drawn hollow, with no walking d
   const s = await cardOf(t.page, b.i);
   assert.match(s, /Turns back at King before reaching you/);
   assert.match(s, /Doesn't go on to Union Station/);
-  assert.doesNotMatch(s, /Walk to|You're at the/);
+  assert.match(s, /Nearest stop: Spadina & Front Streetcar: \d+ m from the stop, turns back before it You: at the stop/);
+  // TTC's arrival predictions don't know about the turn: one for this car at your stop must not be believed
+  const eta = await t.page.evaluate(async i => {
+    const c = last.top[i], q = `command=predictionsForMultiStops&a=ttc&stops=${c.route}|${c.stop.tag}`;
+    asked.set(q, Promise.resolve({ predictions: { routeTag: c.route, stopTag: c.stop.tag, direction: { prediction: { vehicle: c.id, minutes: "3" } } } }));
+    return [await streetcarEtas([c]), c.eta];
+  }, b.i);
+  assert.deepEqual(eta, [false, undefined]);
   assert.deepEqual(t.errors, []);
   await t.ctx.close();
 });
@@ -555,7 +562,7 @@ test("launch coordinates are removed from the address after use", async () => {
   await done(t);
 });
 
-test("tapping a dot opens its card: car number and where to walk", async () => {
+test("tapping a dot opens its card: car number, and the stop to catch it at", async () => {
   let t, i = -1;
   for (const name of Object.keys(scenarios)) { // whichever recording has a streetcar coming toward you
     t = await open(name);
@@ -567,15 +574,120 @@ test("tapping a dot opens its card: car number and where to walk", async () => {
   const s = await cardOf(t.page, i), id = await t.page.evaluate(i => last.top[i].id, i);
   assert.match(s, /✓ Streetcar/);
   assert.ok(s.includes(`car ${id}`), s);
-  assert.match(s, /Walk to .+?\d[\d.]* k?m [NESW]{1,2}\b|You're at the /, s);
+  assert.match(s, /Nearest stop: .+ Streetcar: (at the stop|\d[\d.]* k?m .*from the stop) You: (at the stop|\d[\d.]* k?m [NESW]{1,2}\b)/, s);
   await done(t);
 });
 
-test("trains point you to the station", async () => {
+// ---- the card's stop block: the vehicle's distance from the stop nearest you, yours from it, and an arrow to it ----
+// What the card should say is worked out here from TTC's own stop coordinates in the recording, not by the page.
+const gap = (a, b) => { // metres between two places (great circle)
+  const f = Math.PI / 180, h = Math.sin((b.lat - a.lat) * f / 2) ** 2 + Math.cos(a.lat * f) * Math.cos(b.lat * f) * Math.sin((b.lon - a.lon) * f / 2) ** 2;
+  return 2 * 6371008.8 * Math.asin(Math.sqrt(h));
+};
+const brg = (a, b) => { // compass bearing from a to b
+  const f = Math.PI / 180, y = Math.sin((b.lon - a.lon) * f) * Math.cos(b.lat * f);
+  return (Math.atan2(y, Math.cos(a.lat * f) * Math.sin(b.lat * f) - Math.sin(a.lat * f) * Math.cos(b.lat * f) * Math.cos((b.lon - a.lon) * f)) / f + 360) % 360;
+};
+const along = seq => seq.slice(1).reduce((m, s, i) => m + gap(seq[i], s), 0); // metres along places in order
+const closest = (seq, p) => seq.reduce((b, s, i) => gap(p, s) < gap(p, seq[b]) ? i : b, 0);
+function stopsOf(name, route, dirTag) { // one direction's stops in travel order, from the recorded route layout
+  const fx = require(`./fixtures/${name}.json`), r = JSON.parse(fx[Object.keys(fx).find(u => u.includes(`command=routeConfig&a=ttc&r=${route}&`))].body).route;
+  const at = new Map(r.stop.map(s => [s.tag, { lat: +s.lat, lon: +s.lon, title: s.title }]));
+  return r.direction.find(d => d.tag === dirTag).stop.map(s => at.get(s.tag)).filter(Boolean);
+}
+// a distance as the card gives it ("230 m", "1.4 km") → metres; the card rounds to 10 m, or 100 m from 1 km
+const shown = (s, re) => { const m = s.match(re); assert.ok(m, `${re} in: ${s}`); return { m: parseFloat(m[1]) * (m[2] === "km" ? 1000 : 1), rest: m[3] }; };
+const reads = (got, want, s) => assert.ok(Math.abs(got - want) <= (want < 1000 ? 10 : 60), `card says ${got} m, it is ${want.toFixed(0)} m: ${s}`);
+const arrowAt = page => page.$eval("#sheet .dirn .arw", el => +el.getAttribute("transform").match(/rotate\(([-\d.]+)\)/)[1]);
+const turn = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180);
+
+test("a vehicle's card: how far it is from the stop nearest you, how far you are from that stop, and an arrow to it", async () => {
+  // two northbound 510s on Spadina: one a stop before the stop nearest you, one a stop past it
+  const stops = stopsOf("king-spadina", "510", "510_1_510A"), k = closest(stops, HERE), stop = stops[k];
+  const car = (id, s) => ({ id, dirTag: "510_1_510A", heading: "350", lat: String(s.lat), lon: String(s.lon) });
+  const t = await open("king-spadina", { native: true, ios: true, edit: addCars("510", car("4687", stops[k - 1]), car("4688", stops[k + 1])) }), p = t.page;
+  const coming = await blip(p, "4687"), gone = await blip(p, "4688"), you = gap(HERE, stop), way = brg(HERE, stop);
+  assert.ok(coming && gone && you > 30, "both are among the 5 nearest, and you're not standing at the stop");
+
+  let s = await cardOf(p, coming.i);
+  assert.match(s, /Nearest stop: Spadina & King /);
+  reads(shown(s, /Streetcar: ([\d.]+) (k?m) from the stop You:/).m, gap(stops[k - 1], stop), s);
+  const mine = shown(s, /You: ([\d.]+) (k?m) (\S+)/);
+  reads(mine.m, you, s);
+  assert.equal(mine.rest, ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(way / 45) % 8], `north-up, the stop is named by compass point: ${s}`);
+  assert.ok(turn(await arrowAt(p), way) < 2, `north-up, the arrow points ${way.toFixed(0)}°`);
+  assert.equal(await p.$eval("#sheet .dirn a", a => a.href), `https://maps.apple.com/?daddr=${stop.lat},${stop.lon}&dirflg=w`);
+
+  // turn so the stop is on your left: the arrow and the words follow the phone
+  await p.evaluate(h => railNative.heading(h), (way + 90) % 360); await p.waitForTimeout(700);
+  assert.ok(turn(await arrowAt(p), 270) < 3, `facing ${((way + 90) % 360).toFixed(0)}°, the arrow points left (${await arrowAt(p)})`);
+  assert.match(await sheetText(p), /You: [\d.]+ k?m to your left/);
+  await p.evaluate(h => railNative.heading(h), way); await p.waitForTimeout(700);
+  assert.ok(turn(await arrowAt(p), 0) < 3, "facing the stop, the arrow points up");
+  assert.match(await sheetText(p), /You: [\d.]+ k?m ahead/);
+
+  s = await cardOf(p, gone.i);
+  assert.match(s, /Moving away/);
+  reads(shown(s, /Streetcar: ([\d.]+) (k?m) past the stop You:/).m, gap(stop, stops[k + 1]), s);
+
+  // a replacement bus you can see gets the same two facts
+  await closeCard(p); await p.locator(".blip[data-b='0']").dispatchEvent("click"); await p.waitForTimeout(200); // (another marker's label lies over it)
+  assert.match(await sheetText(p), /✕ Replacement bus.*Nearest stop: .+ Bus: .+ the stop You: /);
+  assert.deepEqual(t.errors, []);
+  await t.ctx.close();
+});
+
+test("the vehicle's distance to your stop is along the track, not as the crow flies", async () => {
+  // a 510 on Queens Quay coming round the corner to Spadina & Front
+  const stops = stopsOf("spadina-front", "510", "510_1_510A"), me = scenarios["spadina-front"], k = closest(stops, me);
+  const j = stops.findIndex(s => /Harbourfront Centre/.test(s.title));
+  assert.ok(j >= 0 && j < k, "the recorded route has a stop at Harbourfront Centre before yours");
+  const t = await open("spadina-front"), text = "html => Object.assign(document.createElement('div'), { innerHTML: html }).textContent.replace(/\\s+/g, ' ')";
+  const car = await t.page.evaluate(async ([at, text]) => {
+    const c = { kind: "sc", route: "510", dirTag: "510_1_510A", heading: 260, lat: at.lat, lon: at.lon };
+    await describeStreetcars(last.pos, [c]);
+    return { go: c.toStop, crow: meters(c, c.stop), says: eval(text)(stopHTML(c)) };
+  }, [stops[j], text]);
+  const track = along(stops.slice(j, k + 1));
+  assert.ok(track > 1.25 * car.crow, `${track.toFixed(0)} m of track, ${car.crow.toFixed(0)} m in a straight line`);
+  assert.ok(Math.abs(car.go - track) < 0.02 * track, `${car.go.toFixed(0)} m, the stops along the way add up to ${track.toFixed(0)} m`);
+  reads(shown(car.says, /Streetcar: ([\d.]+) (k?m) along the route from the stop/).m, track, car.says);
+  await done(t);
+
+  // Line 1 is a U: a train on the University side, bound for Finch, reaches Queen by way of Union
+  const later = (url, j) => { if (!url.includes("ntas.ttc.ca")) return; for (const e of j) if (e.nextTrains) e.nextTrains += ", 9"; return j; }; // + a train 9 min out
+  const u = await open("queen-yonge", { edit: later });
+  const tr = await u.page.evaluate(async text => {
+    const L = LINES.find(l => l.line === "1"), at = (seq, n) => seq.findIndex(s => s.name.replace(/ Station$/, "") === n);
+    const seq = L.dirs.find(d => at(d, "Osgoode") < at(d, "Queen")), a = at(seq, "Osgoode"), b = at(seq, "Queen");
+    const far = (await trainsOn(last.pos, L, seq)).sort((x, y) => y.toStop - x.toStop)[0];
+    return { seq: seq.map(s => ({ name: s.name.replace(/ Station$/, ""), lat: s.lat, lon: s.lon })), a, b, go: alongTo(seq, seq[a], b), back: alongTo(seq, seq[b], a),
+      off: alongTo(seq, { lat: seq[a].lat + 0.01, lon: seq[a].lon - 0.01 }, b), far: { lat: far.lat, lon: far.lon, go: far.toStop, stop: far.stop.title, says: eval(text)(stopHTML(far)) } };
+  }, text);
+  const way = tr.seq.slice(tr.a, tr.b + 1), round = along(way), straight = gap(way[0], way[way.length - 1]);
+  assert.deepEqual(way.map(s => s.name), ["Osgoode", "St Andrew", "Union", "King", "Queen"]);
+  assert.ok(round > 2.5 * straight, `${round.toFixed(0)} m by track, ${straight.toFixed(0)} m apart`);
+  assert.ok(Math.abs(tr.go - round) < 0.01 * round, `${tr.go.toFixed(0)} m, the stations add up to ${round.toFixed(0)} m`);
+  assert.ok(Math.abs(tr.back + round) < 0.01 * round, "from Queen, Osgoode is that far behind");
+  assert.equal(tr.off, null, "a place off the line has no distance along it");
+  // the train TTC has 9 minutes out: between two stations on the far side; its card measures round by Union too
+  const i = tr.seq.findIndex((s, i) => i < tr.b && gap(s, tr.far) + gap(tr.far, tr.seq[i + 1]) - gap(s, tr.seq[i + 1]) < 1);
+  const left = gap(tr.far, tr.seq[i + 1]) + along(tr.seq.slice(i + 1, tr.b + 1));
+  assert.ok(i >= 0 && i < tr.a + 2 && left > 1.5 * gap(tr.far, tr.seq[tr.b]), `it is between ${tr.seq[i] && tr.seq[i].name} and the next station`);
+  assert.ok(Math.abs(tr.far.go - left) < 0.01 * left, `${tr.far.go.toFixed(0)} m, by the stations ${left.toFixed(0)} m`);
+  reads(shown(tr.far.says, /Nearest station: Queen Train: ~([\d.]+) (k?m) along the line from the station/).m, left, tr.far.says);
+  await done(u);
+});
+
+test("trains point you to the station, and a train due now is at it", async () => {
   const t = await open("queen-yonge");
-  const i = await t.page.evaluate(() => last.top.findIndex(v => v.kind === "train" && v.approaching));
-  assert.ok(i >= 0, "fixture has an approaching train");
-  assert.match(await cardOf(t.page, i), /Line \d.*(Walk to .+ Station|You're at the .+ Station)/);
+  const trains = await t.page.evaluate(() => last.top.flatMap((v, i) => v.kind === "train" ? [{ i, coming: v.approaching, eta: v.eta }] : []));
+  assert.ok(trains.some(v => v.coming && v.eta > 0) && trains.some(v => v.eta === 0), "the recording has a train on its way and one at the platform");
+  for (const v of trains) {
+    const s = await cardOf(t.page, v.i);
+    assert.match(s, /Line \d.*Nearest station: .+ Train: (at the station|~\d[\d.]* k?m .*(from|past) the station) You: (at the station|\d[\d.]* k?m [NESW]{1,2}\b)/);
+    assert.equal(/At .+ now/.test(s), /Train: at the station/.test(s), `the headline and the distance agree: ${s}`);
+  }
   await done(t);
 });
 

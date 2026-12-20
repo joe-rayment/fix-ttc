@@ -1,6 +1,6 @@
 # Rail Sonar
 
-Full-screen sonar for iPhone. You are the centre; tap it to ping. The **5 nearest real TTC streetcars and subway/LRT trains** appear as dots with direction arrows: solid = coming toward you, hollow = moving away, dashed amber ring + ↩ = short turn (hollow if it turns back before your stop). Tap a dot for route, direction, ETA at your nearest stop, distance, car number, and an arrow + label pointing to the stop (or station) to walk to. Replacement buses are ignored.
+Full-screen sonar for iPhone. You are the centre; tap it to ping. The **5 nearest real TTC streetcars and subway/LRT trains** appear as dots with direction arrows: solid = coming toward you, hollow = moving away, dashed amber ring + ↩ = short turn (hollow if it turns back before your stop). Tap a dot for route, direction, ETA at your nearest stop, distance, car number, and the stop (or station) on its route nearest you: how far the vehicle is from it along the track, how far you are from it, and an arrow pointing to it. Replacement buses are ignored.
 
 The radar turns with your phone: up is the way you're facing, so the dots line up with the real streetcars. iOS asks for **Motion & Orientation** access on your first tap (Safari remembers it until it's quit). Tap the compass button for north-up. Heading is corrected for Toronto's ~10° W magnetic declination.
 
@@ -9,6 +9,13 @@ The radar turns with your phone: up is the way you're facing, so the dots line u
 - **Subway & LRT** (Lines 1, 2, 4, 5, 6): TTC publishes no train GPS, so positions are estimated from TTC's Next Train Arrival System (`ntas.ttc.ca`) "next train in N min" at the platforms near you, walked back along the scheduled run times (`rail-lines.js`). Shuttle buses never appear in NTAS.
 
 Static page, no server, no API keys. Both feeds allow browser access (CORS).
+
+## The stop on the card
+Every card names the stop nearest you on that vehicle's route and direction (for a train, the station), and gives two distances:
+- **the vehicle's**, measured along the route from stop to stop, not in a straight line: a Line 1 train at Osgoode bound for Finch is 640 m from Queen station but 1.7 km of track away, round by Union. It reads "from the stop" while the vehicle has yet to reach it, "past the stop" after, "at the stop" within 25 m (a train: when it's due now). When the track is much the longer way the card says "along the route". A car off its route (a diversion) gets the straight-line distance.
+- **yours**, in a straight line, with an arrow that turns with the phone, the walking time, and a Maps link.
+
+A car that turns back before reaching you is measured to your stop on the usual trip, and the card says it "turns back before it".
 
 ## How short turns are spotted
 

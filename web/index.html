@@ -124,7 +124,9 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 .dirn .txt{flex:1;min-width:0}
 .dirn .txt b{display:block;font-size:16px}
 .dirn .txt span{display:block;font-size:14px;color:var(--muted)}
-.dirn a{flex:none;align-self:flex-start;color:var(--sonar);font-weight:600;font-size:13px;text-decoration:none;padding:2px 0 8px 8px}
+.dirn .txt i{font-style:normal;font-weight:600;color:var(--ink)}
+.dirn .txt u{text-decoration:none}
+.dirn a{display:inline-block;color:var(--sonar);font-weight:600;font-size:13px;text-decoration:none;white-space:nowrap;padding:8px 0 8px 4px;margin:-8px 0}
 #info p{margin:0 0 8px;font-size:14px;color:var(--muted);line-height:1.5}
 #info p:first-of-type{margin-top:10px}
 #info .build{font-size:12px;opacity:.7;margin:4px 0 0}
@@ -146,7 +148,8 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 <section id="info" class="sheet" hidden>
   <div class="sh-head"><div class="sh-title">Rail Sonar</div><button class="x" type="button" data-close aria-label="Close">×</button></div>
   <p>The centre is you. Tap it to ping: the radar line sweeps round once and each vehicle lights up as the line
-    reaches it. Tap a dot for details and which stop to walk to. The radar turns with your
+    reaches it. Tap a dot for details: its number, the stop nearest you on its route, how far it is from that stop
+    (along the track) and how far you are, with an arrow to it. The radar turns with your
     phone, so up is the way you're facing; tap the compass for north-up. The 5 nearest are labelled, others are faint;
     ones off the edge of the screen show their distance.</p>
   <p>Only real streetcars (TTC fleet #4400–4699) and subway/LRT trains are shown. Replacement buses running under streetcar
@@ -220,6 +223,20 @@ const byDist = (a, b) => a.d - b.d;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // which of a list of places (stops, stations) is nearest p, and how far: { i, m }
 const nearestIdx = (seq, p) => seq.reduce((b, s, i) => { const m = meters(p, s); return m < b.m ? { i, m } : b; }, { i: -1, m: Infinity });
+// Metres still to go along a path (stops or stations, in travel order) from p to the path's k-th place: negative once
+// p is past it, null when p is more than 150 m off the path. Along the track, not as the crow flies: a Line 1 train
+// at Osgoode is 650 m from Queen station but 2.4 km of track away, round by Union.
+function alongTo(seq, p, k) {
+  let off = Infinity, at = 0, run = 0, goal = 0;
+  for (let i = 0; i + 1 < seq.length; i++) {
+    const [bx, by] = offsetM(seq[i], seq[i + 1]), [px, py] = offsetM(seq[i], p), len = Math.hypot(bx, by);
+    const f = len ? Math.min(1, Math.max(0, (px * bx + py * by) / (len * len))) : 0, m = Math.hypot(px - f * bx, py - f * by);
+    if (m < off) { off = m; at = run + f * len; }
+    run += len;
+    if (i + 1 === k) goal = run;
+  }
+  return off <= 150 ? goal - at : null;
+}
 // "Spadina Ave At King St West North Side - King Station" → "Spadina & King"
 const shortStop = t => String(t).replace(/\s+-\s+.*$/, "").replace(/\s+(North|South|East|West)\s+Side$/i, "")
   .replace(/\s+(St|Ave|Rd|Blvd|Dr|Cres)\.?(\s+(East|West))?(?=\s+At\b|\s*$)/gi, "").replace(/\s+At\s+/i, " & ").replace(/\s{2,}/g, " ").trim();
@@ -496,7 +513,7 @@ async function streetcars(pos, feed = streetcarFeed()) {
 }
 
 // What the route's layout says about each car: where it's headed, whether it turns back early, and the stop nearest
-// you on its way (is the car still coming to it, or already past?).
+// you on its way (how far along the route is the car from it? still coming to it, or already past?).
 async function describeStreetcars(pos, list, fleet = list) {
   const cfg = new Map(await Promise.all([...new Set(list.map(c => c.route))].map(async r => [r, await routeConfig(r).catch(() => null)])));
   for (const c of list) {
@@ -505,16 +522,18 @@ async function describeStreetcars(pos, list, fleet = list) {
     c.routeName = rc ? rc.title.replace(/^\d+\s*/, "") : "";
     if (dir) { c.dirName = dir.name; c.dest = dir.dest; c.turn = shortTurn(rc, c.route, dir, fleet, pos); }
     c.approaching = c.heading == null ? null : angDiff(c.heading, bearing(c, pos)) < 90;
-    if (!dir || !dir.stops.length || (c.turn && c.turn.beforeYou)) continue; // (turns back before your stop: nothing to walk to)
-    const yours = nearestIdx(dir.stops, pos), its = nearestIdx(dir.stops, c), stop = dir.stops[yours.i], next = dir.stops[yours.i + 1];
-    c.stop = { ...stop, ...yours };
+    // (a car that turns back before reaching you is measured to your stop on the usual trip, which its own doesn't have)
+    const { stops } = (dir && c.turn && c.turn.beforeYou && usualPattern(rc, c.route, dir.idx, fleet)) || dir || {};
+    if (!stops || !stops.length) continue;
+    const yours = nearestIdx(stops, pos), its = nearestIdx(stops, c), stop = stops[yours.i], next = stops[yours.i + 1];
+    c.stop = { ...stop, ...yours }; c.toStop = alongTo(stops, c, yours.i);
     // route order beats compass heading on loops/detours; same nearest stop → past it if nearer the next stop
     if (its.m < 400) c.approaching = its.i < yours.i || (its.i === yours.i && !(next && meters(c, next) < meters(stop, next)));
   }
 }
 // When each car reaches that stop, by TTC's predictions. The radar is drawn without waiting for these. → true if any came.
 async function streetcarEtas(list) {
-  const cars = list.filter(c => c.kind === "sc" && c.stop), keys = [...new Set(cars.map(c => `${c.route}|${c.stop.tag}`))].sort(); // (sorted: same stops, same question)
+  const cars = list.filter(c => c.kind === "sc" && c.stop && !(c.turn && c.turn.beforeYou)), keys = [...new Set(cars.map(c => `${c.route}|${c.stop.tag}`))].sort(); // (sorted: same stops, same question)
   if (!keys.length) return false;
   const ask = ks => { const q = "command=predictionsForMultiStops&a=ttc&" + ks.map(k => `stops=${k}`).join("&"); return once(q, () => umo(q)).then(j => arr(j.predictions)); };
   const preds = await ask(keys).catch(() => Promise.all(keys.map(k => ask([k]).catch(() => []))).then(all => all.flat()));
@@ -565,7 +584,7 @@ async function trainsOn(pos, L, seq) { // one line, one direction; null if TTC c
       kind: "train", line: L.line, ...p, d: meters(pos, p), heading: bearing(a, b),
       routeName: `Line ${L.line}`, dirName: dm ? dm[1] : "", dest: dm ? dm[2] : seq[seq.length - 1].name,
       approaching: toYou > -0.3, eta: toYou > -0.3 ? Math.max(0, Math.round(toYou)) : null,
-      stop: { title: yours.name, lat: yours.lat, lon: yours.lon }, color: L.color, text: L.text,
+      stop: { title: yours.name, lat: yours.lat, lon: yours.lon }, toStop: alongTo(seq, p, k0), color: L.color, text: L.text,
     };
   });
 }
@@ -733,9 +752,9 @@ function render(animate) {
   const { pos, top, ctx, close } = last, sc = fitScale(G, pos, top);
   for (const m of ringMarks(G, sc)) {
     const r = radiusOf(sc, m);
-    g += `<circle class="ring${m ? "" : " zero"}" r="${r.toFixed(1)}" data-m="${m}"/>`;
+    g += `<circle class="ring${m ? "" : " zero"}" r="${r.toFixed(2)}" data-m="${m}"/>`; // (to 0.01 px: zoomed far out, 0.1 px is over half a metre)
     // labelled where the ring's top is on screen, or (short screens) where its sides have room for one
-    if (r < Math.max(G.hTop - 14, G.hw - 30)) g += `<text class="ringlbl" x="5" y="${(-r - 5).toFixed(1)}" data-m="${m}" data-r="${r.toFixed(1)}">${ringText(m)}</text>`;
+    if (r < Math.max(G.hTop - 14, G.hw - 30)) g += `<text class="ringlbl" x="5" y="${(-r - 5).toFixed(2)}" data-m="${m}" data-r="${r.toFixed(2)}">${ringText(m)}</text>`;
   }
   // your own position is only known to within this: everything on the radar could be off by as much
   if (pos.acc > GPS_ACC) {
@@ -937,7 +956,7 @@ function place() {
     }
     if (!at && rg.r < R0 + 1) at = fallback; // "0 m" is always shown, even if something has to overlap it
     rg.el.style.display = at ? "" : "none";
-    if (at) { rg.deg = at.deg; rg.el.setAttribute("x", at.x.toFixed(1)); rg.el.setAttribute("y", at.y.toFixed(1)); taken.push(at.b); }
+    if (at) { rg.deg = at.deg; rg.el.setAttribute("x", at.x.toFixed(2)); rg.el.setAttribute("y", at.y.toFixed(2)); taken.push(at.b); }
   }
 }
 
@@ -972,7 +991,7 @@ function vehicleCard(v) { // a streetcar or a train
   const turnNote = turn ? `<div class="sh-turn">${turn.beforeYou ? "" : `↩\uFE0E Turns back at ${esc(turn.at)}. `}Doesn't go on to ${esc(turn.usual || "the end of the line")}.</div>` : "";
   return `${cardHead(badge, `${esc(v.routeName || "")}${dir ? ` · ${esc(dir)}` : ""}`, v.dest)}
     ${verify}<div class="sh-big ${cls}">${big}</div>${turnNote}${tripNote}
-    <div class="sh-meta">${meta.join(" · ")}</div>${directionsHTML(v, stopName)}`;
+    <div class="sh-meta">${meta.join(" · ")}</div>${stopHTML(v)}`;
 }
 function busCard(v) {
   return `${cardHead(`<span class="badge" style="background:#33413c;color:#cfd8d4">${esc(v.route)}</span>`,
@@ -980,23 +999,29 @@ function busCard(v) {
     <div class="sh-id"><span class="chip warn">✕ Replacement bus</span> bus <b>${esc(v.id)}</b></div>
     <div class="sh-big busbig">Not a streetcar</div>
     <div class="sh-meta">${fmtDist(v.d)} ${compass(bearing(last.pos, v))} of you · ${gpsText(v)}</div>
-    <div class="sh-meta" style="margin-top:6px">TTC is running this bus under streetcar route ${esc(v.route)}. It never counts toward the 5 nearest.</div>`;
+    <div class="sh-meta" style="margin-top:6px">TTC is running this bus under streetcar route ${esc(v.route)}. It never counts toward the 5 nearest.</div>${stopHTML(v)}`;
 }
 
-// Where to stand to catch it: the stop on its route (its direction) nearest you, or the station.
+// The stop on its route (its direction) nearest you, or the station: how far the vehicle is from it along the
+// route, how far you are from it, and which way it is.
 const AT_STOP_M = 25;
-function directionsHTML(v, stopName) {
-  if (!v.stop || v.stop.lat == null || v.approaching === false || (v.turn && v.turn.beforeYou)) return "";
-  const m = meters(last.pos, v.stop), sc = v.kind === "sc";
-  const side = (String(v.stop.title).match(/\b(north|south|east|west)\s+side\b/i) || [""])[0].toLowerCase();
-  const name = sc ? stopName : /station$/i.test(stopName) ? stopName : `${stopName} Station`;
-  if (m <= AT_STOP_M) return `<div class="dirn"><svg viewBox="-20 -20 40 40"><path class="chk" d="M-10,1 L-3,8 L11,-7"/></svg>
-    <div class="txt"><b>You're at the ${esc(name)} ${sc ? "stop" : ""}</b>${side ? `<span>${side}</span>` : ""}</div></div>`;
-  const walk = Math.max(1, Math.round(m * 1.25 / 80)); // street grid ≈ 1.25 × straight line, 80 m/min
-  return `<div class="dirn" data-brg="${bearing(last.pos, v.stop).toFixed(1)}" data-m="${m}" data-side="${side}" data-walk="${walk}">
-    <svg viewBox="-20 -20 40 40"><path class="arw" d="M0,-17 L12,11 L0,5 L-12,11 Z"/></svg>
-    <div class="txt"><b>Walk to ${esc(name)}</b><span></span></div>
-    <a href="https://maps.apple.com/?daddr=${v.stop.lat},${v.stop.lon}&dirflg=w" target="_blank" rel="noopener">Maps ↗</a></div>`;
+function stopHTML(v) {
+  const stop = v.stop; if (!stop || stop.lat == null) return "";
+  const rail = v.kind === "train", place = rail ? "station" : "stop", est = rail ? "~" : "", go = v.toStop;
+  const name = rail ? stop.title.replace(/\s+station$/i, "") : shortStop(stop.title);
+  const side = (String(stop.title).match(/\b(north|south|east|west)\s+side\b/i) || [""])[0].toLowerCase();
+  const crow = meters(v, stop), round = go != null && Math.abs(go) > 1.2 * crow + 50 ? ` along the ${rail ? "line" : "route"}` : ""; // (said when the track is much the longer way)
+  const its = (rail ? v.approaching && v.eta === 0 : go != null && Math.abs(go) <= AT_STOP_M) ? `at the ${place}` // (a train due now is at the platform, wherever in its minute the estimate puts it)
+    : go == null ? `${est}${fmtDist(crow)} from the ${place}${v.approaching === false ? ", moving away" : ""}`
+    : go < 0 ? `${est}${fmtDist(-go)}${round} past the ${place}`
+    : `${est}${fmtDist(go)}${round} from the ${place}${v.turn && v.turn.beforeYou ? ", turns back before it" : ""}`;
+  const m = meters(last.pos, stop), here = m <= AT_STOP_M, walk = Math.max(1, Math.round(m * 1.25 / 80)); // street grid ≈ 1.25 × straight line, 80 m/min
+  return `<div class="dirn" ${here ? "" : `data-brg="${bearing(last.pos, stop).toFixed(1)}" data-m="${m}" data-side="${side}" data-walk="${walk}"`}>
+    <svg viewBox="-20 -20 40 40">${here ? `<path class="chk" d="M-10,1 L-3,8 L11,-7"/>` : `<path class="arw" d="M0,-17 L12,11 L0,5 L-12,11 Z"/>`}</svg>
+    <div class="txt"><b>Nearest ${place}: ${esc(name)}</b>
+      <span><i>${rail ? "Train" : v.kind === "bus" ? "Bus" : "Streetcar"}:</i> ${its}</span>
+      <span class="you"><i>You:</i> <u>${here ? `at the ${place}${side ? ` · ${side}` : ""}` : ""}</u>${here ? "" :
+        ` <a href="https://maps.apple.com/?daddr=${stop.lat},${stop.lon}&dirflg=w" target="_blank" rel="noopener">Maps ↗</a>`}</span></div></div>`;
 }
 const REL = ["ahead", "ahead-right", "to your right", "behind-right", "behind you", "behind-left", "to your left", "ahead-left"];
 function updateDirections() { // the arrow points where the radar shows the stop: relative to your phone, or north-up
@@ -1005,7 +1030,7 @@ function updateDirections() { // the arrow points where the radar shows the stop
   d.querySelector(".arw").setAttribute("transform", `rotate(${rel.toFixed(1)})`);
   const where = headingMode() ? REL[Math.round(rel / 45) % 8] : compass(brg);
   const txt = [`${fmtDist(+d.dataset.m)} ${where}`, d.dataset.side, +d.dataset.walk > 1 && `${d.dataset.walk} min walk`].filter(Boolean).join(" · ");
-  const sp = d.querySelector(".txt span"); if (sp.textContent !== txt) sp.textContent = txt;
+  const sp = d.querySelector(".you u"); if (sp.textContent !== txt) sp.textContent = txt;
 }
 const LEGEND = `<span class="lg"><i class="on"></i><b>coming</b><i class="off"></i><b>moving away</b></span>`;
 const LEGEND_TURN = `<span class="lg"><i class="st"></i><b>short turn</b></span>`;
