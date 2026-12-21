@@ -69,13 +69,13 @@ Locally: `npm test` (needs `npm ci && npx playwright install chromium` once), `n
 `ios/` gets location and compass from iOS directly, so nothing asks for permission after the first run and private browsing doesn't matter. It also has haptics: each marker taps as the radar line reaches it (crisp = coming toward you, soft = moving away, harder = nearer), and the vehicle right beside you gets iOS's "success" taps if it's a real streetcar, "warning" taps if it's a replacement bus. Setup and the full list: [ios/README.md](ios/README.md).
 
 ## Install on iPhone (web)
-1. Open https://joe-rayment.github.io/whered-my-friggin-streetcar/ in **Safari** → Share → **Add to Home Screen**. Allow location.
+1. Open https://joe-rayment.github.io/wheres-my-friggin-streetcar/ in **Safari** → Share → **Add to Home Screen**. Allow location.
 2. Optional: Shortcuts app → new shortcut → *Open URLs* (the Pages URL) → assign to the Action Button / Lock Screen / Control Center.
 
 ### No location prompts: launch from a Shortcut
 iOS can re-ask for location in home-screen web apps. To avoid that, let the Shortcuts app get your location (permission granted once) and pass it in:
 1. Shortcuts → **+** → add **Get Current Location** (expand it and set **Precision** to **Best**).
-2. Add **Open URLs** with `https://joe-rayment.github.io/whered-my-friggin-streetcar/?lat=`[Current Location → Latitude]`&lon=`[Current Location → Longitude].
+2. Add **Open URLs** with `https://joe-rayment.github.io/wheres-my-friggin-streetcar/?lat=`[Current Location → Latitude]`&lon=`[Current Location → Longitude].
 3. Add the shortcut to the Home Screen or the Action Button. On first run choose **Always Allow**.
 
 A position passed in this way comes with no accuracy, so the page uses the phone's own GPS instead whenever Safari already allows it without asking. Otherwise it uses the launch position, and after 45 seconds says how old it is.
