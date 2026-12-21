@@ -4,7 +4,7 @@ A thin native shell around the same page that's on GitHub Pages. The app supplie
 heading itself, so there are **no web permission prompts**: iOS asks for location once, ever. It's
 unaffected by Safari private browsing, opens straight into the radar and re-pings when you come back to it.
 
-It loads https://joe-rayment.github.io/fix-ttc/ (built from `web/`), so every deploy updates the app on its next
+It loads https://joe-rayment.github.io/whered-my-friggin-streetcar/ (built from `web/`), so every deploy updates the app on its next
 launch; only changes to `RailSonarApp.swift` need a reinstall. The plain website keeps working on its own for demos.
 
 ## Haptics

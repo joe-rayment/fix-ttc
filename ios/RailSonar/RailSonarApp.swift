@@ -10,7 +10,7 @@ import CoreLocation
 import SwiftUI
 import WebKit
 
-let appURL = URL(string: "https://joe-rayment.github.io/fix-ttc/")!
+let appURL = URL(string: "https://joe-rayment.github.io/whered-my-friggin-streetcar/")!
 let background = UIColor(red: 0x06 / 255, green: 0x11 / 255, blue: 0x0D / 255, alpha: 1)
 
 @main
