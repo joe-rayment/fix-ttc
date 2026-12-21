@@ -1178,6 +1178,17 @@ test("a car with no heading that has moved on since an earlier ping is going tha
   assert.deepEqual(t.errors, []); await t.ctx.close();
 });
 
+test("a car that comes with no route number in the feed is drawn under the route it was asked for, and the ping doesn't fail", async () => {
+  // seen live during a disruption: {"id":"4487", no routeTag, no dirTag, …} in route 504's list → "undefined is not an object (evaluating 'it.base.length')"
+  const t = await open("king-spadina", { edit: addCars("510", { ...lost, id: "4698", routeTag: undefined }) }), p = t.page;
+  const b = await blip(p, "4698");
+  assert.ok(b, "drawn among the 5 nearest"); assert.match(b.label, /^510\?/);
+  assert.match(await carCard(p, "4698"), /^510 Spadina/);
+  assert.doesNotMatch(await p.textContent("#status"), /undefined|not an object|Cannot read/);
+  assert.equal(await p.evaluate(() => labelOf({ kind: "sc", id: "4400" })), "car", "a label is never missing");
+  assert.deepEqual(t.errors, []); await t.ctx.close();
+});
+
 // ---- haptics: the app plays what the page asks its bridge for (recorded by the harness, with when) ----
 const played = async (page, withTimes = false) => (await page.evaluate(() => __t.haptics)).filter(m => !m.prepare)
   .map(({ at, ...m }) => withTimes ? { ...m, at } : m);

@@ -520,7 +520,9 @@ function deadReckon(v, age) {
 }
 async function streetcarFeed() { // every streetcar route's vehicles: the same wherever you are, so fetched while your location settles
   const lists = new Map();
-  const ask = r => lists.has(r) || lists.set(r, umo(`command=vehicleLocations&a=ttc&r=${r}&t=0`).then(j => arr(j.vehicle), () => null));
+  // (a car between trips sometimes comes with no route at all: it's on the route it was asked for)
+  const ask = r => lists.has(r) || lists.set(r, umo(`command=vehicleLocations&a=ttc&r=${r}&t=0`)
+    .then(j => arr(j.vehicle).map(v => v.routeTag ? v : { ...v, routeTag: r }), () => null));
   const listed = streetcarRoutes().catch(() => []); // asked first, so it isn't queued behind the vehicle requests
   ROUTES.forEach(ask);
   // A route TTC has added since is asked too, if its list (kept for a day) is in before those answers are; if not, next ping.
@@ -781,7 +783,7 @@ let sel = null;        // the vehicle whose details are open
 let busy = false, lastPing = 0;
 
 const colorOf = v => v.kind === "sc" ? "var(--sc)" : v.kind === "bus" ? "#8a9a94" : v.color;
-const labelOf = v => v.kind === "train" ? v.line : v.branch || v.route; // "504B" when TTC runs the trip as a lettered branch
+const labelOf = v => String((v.kind === "train" ? v.line : v.branch || v.route) || "car"); // "504B" when TTC runs the trip as a lettered branch
 const keyOf = v => v.kind === "train" ? null : v.kind + v.id;
 const isAway = v => v.approaching === false || !!(v.turn && v.turn.beforeYou); // moving away, or turns back before reaching you: drawn hollow
 
