@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<title>Rail Sonar</title>
+<title>Where's my friggin' streetcar</title>
 <meta name="description" content="Ping for the 5 nearest TTC streetcars and trains. Replacement buses are ignored.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Rail Sonar">
+<meta name="apple-mobile-web-app-title" content="Streetcar?">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#06110d">
 <meta name="color-scheme" content="dark">
@@ -162,7 +162,7 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 
 <section id="sheet" class="sheet" hidden aria-live="polite"></section>
 <section id="info" class="sheet" hidden>
-  <div class="sh-head"><div class="sh-title">Rail Sonar</div><button class="x" type="button" data-close aria-label="Close">×</button></div>
+  <div class="sh-head"><div class="sh-title">Where's my friggin' streetcar</div><button class="x" type="button" data-close aria-label="Close">×</button></div>
   <p>The centre is you. Tap it to ping: the radar line sweeps round once and each vehicle lights up as the line
     reaches it. Tap a dot for details: its number, the stop nearest you on its route, how far it is from that stop
     (along the track) and how far you are. Another dot swaps the card; empty space closes it. The radar turns with your
@@ -299,6 +299,7 @@ function once(key, fn) {
 }
 // What the browser keeps between visits, where it keeps anything (a private tab starts empty every time).
 const disk = {
+  // keys keep the app's old name, so saved settings survive the rename
   get(k) { try { return JSON.parse(localStorage.getItem("railsonar." + k)); } catch { return null; } },
   set(k, v) { try { localStorage.setItem("railsonar." + k, JSON.stringify(v)); } catch {} },
 };
@@ -362,7 +363,7 @@ async function locate(early) {
     const now = Date.now(), cur = fix && !fix.old, up = now - watchSince;
     if (cur && ((fix.acc <= GPS_ACC && !fix.aged) || up >= SETTLE_MS || (!HAS_GPS && up >= QUIET_MS + 500 && now - fix.seen >= QUIET_MS))) return fixPos();
     if (fixDenied) throw new Error(NATIVE
-      ? "Location is off for Rail Sonar. Settings → Apps → Rail Sonar → Location → While Using the App."
+      ? "Location is off for this app. Settings → Apps → Streetcar? → Location → While Using the App."
       : "Location is off for this app. Settings → Privacy & Security → Location Services → Safari Websites → While Using.");
     if (now - t0 >= (fix ? 8000 : 12000)) {
       if (!fix) throw new Error("Couldn't get your location. Tap to try again.");
@@ -423,7 +424,7 @@ async function getPosition(early) {
   const age = Date.now() - launch.t;
   return { lat: launch.lat, lon: launch.lon, acc: 0, ...(age < LAUNCH_FRESH_MS ? {} : { staleMin: Math.max(1, Math.round(age / 60000)) }) };
 }
-const PRECISE = NATIVE ? "That's very rough: check Settings → Apps → Rail Sonar → Location → Precise Location is on."
+const PRECISE = NATIVE ? "That's very rough: check Settings → Apps → Streetcar? → Location → Precise Location is on."
   : "That's very rough. On an iPhone, check Settings → Privacy & Security → Location Services → Safari Websites → Precise Location is on.";
 // The spot the radar is centred on, in the ⓘ panel, so it can be checked against where you really are.
 function showWhere() {
@@ -436,7 +437,7 @@ function showWhere() {
     more = ` Your phone now says ±${fmtAcc(fix.acc)}, ${fmtAcc(meters(p, fix))} from there: ping to update.`;
   if (p.acc >= ROUGH_ACC) more += ` ${PRECISE}`;
   el.innerHTML = `Radar centred on <b>${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}</b>${p.acc ? ` ±${fmtAcc(p.acc)}` : ""}, from ${src}.
-    <a href="https://maps.apple.com/?ll=${p.lat.toFixed(6)},${p.lon.toFixed(6)}&q=Rail%20Sonar%20thinks%20you%27re%20here" target="_blank" rel="noopener">Check it in Maps ↗</a>${more}`;
+    <a href="https://maps.apple.com/?ll=${p.lat.toFixed(6)},${p.lon.toFixed(6)}&q=Where%20GPS%20puts%20you" target="_blank" rel="noopener">Check it in Maps ↗</a>${more}`;
 }
 
 // ---- streetcars: live GPS (UmoIQ / NextBus) ---------------------------------
@@ -535,7 +536,9 @@ async function streetcars(pos, feed = streetcarFeed()) {
     const age = +v.secsSinceReport + late;
     if (age > STALE_S) continue;
     const p = deadReckon(v, age), hdg = +v.heading;
-    const o = { id: v.id, route: v.routeTag, dirTag: v.dirTag, ...p, d: meters(pos, p), heading: hdg >= 0 ? hdg : null, age, speed: +v.speedKmHr };
+    const o = { id: v.id, route: v.routeTag, dirTag: v.dirTag, ...p, d: meters(pos, p), heading: hdg >= 0 ? hdg : null, age, speed: +v.speedKmHr,
+      seen: Date.now() - age * 1000 };
+    sighted(v.id, +v.lat, +v.lon, o.seen);
     if (!isStreetcar(v.id)) { if (!buses.has(v.id)) buses.set(v.id, { kind: "bus", ...o }); continue; }
     // No dirTag = TTC hasn't put the car on a trip. Often it's out on the street anyway (operator not signed in,
     // diversions, heading in or out of service), so it's shown, marked; only cars standing in a carhouse yard are left out.
@@ -544,6 +547,80 @@ async function streetcars(pos, feed = streetcarFeed()) {
     cars.set(v.id, { kind: "sc", ...o, noTrip: !v.dirTag });
   }
   return { cars: [...cars.values()], buses: [...buses.values()] };
+}
+
+// ---- headings the feed leaves out ------------------------------------------
+// A car on a diversion, or held in a queue behind a blockage, often comes with no trip and no heading (TTC sends −4),
+// so nothing says which way it's going. Two other ways to tell:
+// - TTC's own GTFS-realtime feed still has its bearing. TTC's server doesn't let a web page read it (no CORS
+//   header), so only the app can: it fetches the feed for the page (ios/Streetcar/StreetcarApp.swift, TTCFeed).
+// - Where it was at an earlier ping: one that has since moved on is going that way. Kept a few minutes, on disk too.
+const GTFS_VEHICLES = "https://bustime.ttc.ca/gtfsrt/vehicles";
+const GTFS_WAIT_MS = 2500, GTFS_M = 150, GTFS_AGE_MS = 3 * 60e3;
+const TRACK_MS = 5 * 60e3, MOVED_M = 25; // (a car standing still wanders a few metres in its GPS)
+let track = null; // fleet number → [[lat, lon, when reported], …], oldest first
+function sighted(id, lat, lon, t) {
+  if (!track) track = disk.get("track") || {};
+  const a = track[id] || (track[id] = []);
+  if (!a.length || t > a[a.length - 1][2] + 3000) { a.push([lat, lon, t]); if (a.length > 6) a.shift(); }
+}
+function keepTrack() {
+  if (!track) return;
+  const cut = Date.now() - TRACK_MS;
+  for (const id in track) { track[id] = track[id].filter(x => x[2] >= cut); if (!track[id].length) delete track[id]; }
+  disk.set("track", track);
+}
+const ttcFeed = () => NATIVE && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ttc;
+function gtfsVehicles() { // the app only: fleet number → { lat, lon, bearing, t }
+  return once("gtfs", async () => {
+    const b64 = await ttcFeed().postMessage(GTFS_VEHICLES);
+    return vehiclePositions(Uint8Array.from(atob(b64), ch => ch.charCodeAt(0)));
+  });
+}
+// GTFS-realtime is protobuf. The few fields needed here, read straight off the wire: a message is a run of
+// (field number, value) pairs, each value a varint, 8 or 4 bytes, or a length and that many bytes (a string or a message).
+function pbFields(buf, from, to) { // → [[field, value]]: a number, or [start, end] of a length-delimited value
+  const out = []; let i = from;
+  const varint = () => { let v = 0, m = 1, b; do { b = buf[i++]; v += (b & 127) * m; m *= 128; } while (b & 128 && i < to); return v; };
+  while (i < to) {
+    const key = varint(), f = Math.floor(key / 8), w = key % 8;
+    if (w === 0) out.push([f, varint()]);
+    else if (w === 1) { out.push([f, null]); i += 8; }
+    else if (w === 2) { const n = varint(); out.push([f, [i, i + n]]); i += n; }
+    else if (w === 5) { out.push([f, new DataView(buf.buffer, buf.byteOffset + i, 4).getFloat32(0, true)]); i += 4; }
+    else throw new Error("not a GTFS-realtime feed");
+  }
+  return out;
+}
+function vehiclePositions(buf) {
+  const msg = r => { const m = new Map(); for (const [f, v] of pbFields(buf, r[0], r[1])) if (!m.has(f)) m.set(f, v); return m; };
+  const text = new TextDecoder(), out = new Map();
+  for (const [f, e] of pbFields(buf, 0, buf.length)) {
+    if (f !== 2) continue; // FeedMessage.entity
+    const v = msg(e).get(4); if (!Array.isArray(v)) continue; // FeedEntity.vehicle
+    const vp = msg(v), pos = vp.get(2), veh = vp.get(8); // VehiclePosition.position, .vehicle
+    if (!Array.isArray(pos) || !Array.isArray(veh)) continue;
+    const p = msg(pos), id = msg(veh).get(1); // Position: 1 latitude, 2 longitude, 3 bearing · VehicleDescriptor.id: the fleet number
+    if (Array.isArray(id) && typeof p.get(3) === "number")
+      out.set(text.decode(buf.subarray(id[0], id[1])), { lat: p.get(1), lon: p.get(2), bearing: p.get(3), t: (vp.get(5) || 0) * 1000 });
+  }
+  return out;
+}
+async function fillHeadings(list) {
+  const blind = list.filter(v => v.kind !== "train" && v.heading == null);
+  if (!blind.length) return;
+  if (ttcFeed()) {
+    const g = await Promise.race([gtfsVehicles(), sleep(GTFS_WAIT_MS)]).catch(() => null);
+    for (const v of blind) {
+      const x = g && g.get(v.id);
+      if (x && meters(x, v) <= GTFS_M && Date.now() - x.t <= GTFS_AGE_MS) { v.heading = Math.round(x.bearing) % 360; v.headingFrom = "gtfs"; }
+    }
+  }
+  for (const v of blind) if (v.heading == null) {
+    const now = (track && track[v.id] || []).filter(x => x[2] <= v.seen), [lat, lon, t] = now[now.length - 1] || [];
+    const was = now.filter(x => x[2] < t - 1000 && x[2] >= t - TRACK_MS && meters({ lat: x[0], lon: x[1] }, { lat, lon }) >= MOVED_M).pop();
+    if (was) { v.heading = Math.round(bearing({ lat: was[0], lon: was[1] }, { lat, lon })); v.headingFrom = "moved"; }
+  }
 }
 
 // Other places this route boards that a trip on pattern P doesn't use, near its stop or near you: another pattern's
@@ -690,6 +767,7 @@ async function gather(pos, feed) {
   all = all.concat(await trainsOf(l => l.near > NEAR_LINE && l.near - 1500 < d5).catch(() => [])).sort(byDist);
   const top = all.slice(0, SHOW), buses = sc ? sc.buses.sort(byDist) : [], close = buses.filter(b => b.d <= VERIFY_M);
   const fleet = sc ? sc.cars : [];
+  await fillHeadings([...top, ...close]).catch(() => {}); keepTrack();
   await Promise.all([describeStreetcars(pos, top.filter(v => v.kind === "sc"), fleet), describeStreetcars(pos, close, fleet)].map(p => p.catch(() => {})));
   const reach = Math.max(top.length ? top[top.length - 1].d * 1.2 : 0, 500); // replacement buses this near are counted in the status line
   return { pos, top, ctx: all.slice(SHOW), close, meta: { busesNear: buses.filter(b => b.d <= reach).length, scDown: !sc, trDown: !tr } };
@@ -925,7 +1003,7 @@ function sweepReveal(svg, items) {
 
 // ---- haptics: in the iPhone app, each marker taps as the radar line reaches it ---------------------------------
 // Only the app can do this: Safari gives a web page no way to the iPhone's Taptic Engine. The app plays whatever
-// the page asks for (ios/RailSonarApp.swift, Haptics), so what it feels like is decided here and changes with a
+// the page asks for (ios/Streetcar/StreetcarApp.swift, Haptics), so what it feels like is decided here and changes with a
 // deploy, no reinstall. iOS itself plays nothing when Settings → Sounds & Haptics → System Haptics is off.
 //   coming toward you: a crisp tap · moving away: a soft one · the nearer, the harder · a replacement bus: faint
 //   the vehicle right beside you: iOS's "success" pattern if it's a streetcar, "warning" if it's a replacement bus
@@ -1070,13 +1148,15 @@ function vehicleCard(v) { // a streetcar or a train
   else if (v.approaching) big = "Coming toward you";
   else if (v.approaching === false) { big = sc ? "Moving away" : `Past ${esc(stopName)}`; cls = "away"; }
   else { big = "Direction unknown"; cls = "away"; }
+  const why = v.approaching == null && v.heading == null && sc
+    ? `<div class="sh-note">No heading from TTC either${v.noTrip ? " (often a diversion, or cars held in a queue)" : ""}. Ping again once it moves.</div>` : "";
   const meta = [`${sc ? "" : "~"}${fmtDist(v.d)} ${compass(bearing(last.pos, v))} of you`, sc ? gpsText(v) : "position estimated from TTC next-train times"];
   const verify = sc ? `<div class="sh-id"><span class="chip ok">✓ Streetcar</span>${turn ? ` <span class="chip warn">↩\uFE0E Short turn</span>` : ""}${v.noTrip ? ` <span class="chip muted">No trip</span>` : ""}
     car <b>${esc(v.id)}</b>${v.here ? " · the number on the one in front of you should match" : ""}</div>` : "";
   const tripNote = v.noTrip ? `<div class="sh-note">TTC's feed has this car on no trip, so no destination or arrival time. It may be out of service, or just not signed in.</div>` : "";
   const turnNote = turn ? `<div class="sh-turn">${turn.beforeYou ? "" : `↩\uFE0E Turns back at ${esc(turn.at)}. `}Doesn't go on to ${esc(turn.usual || "the end of the line")}.</div>` : "";
   return `${cardHead(badge, `${esc(v.routeName || "")}${dir ? ` · ${esc(dir)}` : ""}`, v.dest)}
-    ${verify}<div class="sh-big ${cls}">${big}</div>${turnNote}${tripNote}
+    ${verify}<div class="sh-big ${cls}">${big}</div>${turnNote}${tripNote}${why}
     <div class="sh-meta">${meta.join(" · ")}</div>${stopHTML(v)}`;
 }
 function busCard(v) {

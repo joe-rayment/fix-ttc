@@ -1,11 +1,17 @@
-# Rail Sonar — personal iPhone app
+# Where's my friggin' streetcar — personal iPhone app
 
 A thin native shell around the same page that's on GitHub Pages. The app supplies location and compass
 heading itself, so there are **no web permission prompts**: iOS asks for location once, ever. It's
 unaffected by Safari private browsing, opens straight into the radar and re-pings when you come back to it.
 
 It loads https://joe-rayment.github.io/wheres-my-friggin-streetcar/ (built from `web/`), so every deploy updates the app on its next
-launch; only changes to `RailSonarApp.swift` need a reinstall. The plain website keeps working on its own for demos.
+launch; only changes to `StreetcarApp.swift` need a reinstall. The plain website keeps working on its own for demos.
+
+## Direction when TTC sends none
+During a disruption, UmoIQ (the feed the page uses) often sends cars on a diversion, or held in a queue, with no trip
+and no heading. TTC's GTFS-realtime feed (`bustime.ttc.ca`) still has their bearing, but its server doesn't let a web
+page read it. The app fetches it for the page (`TTCFeed` in `StreetcarApp.swift`; only that feed). New bridge:
+**reinstall once** to get it.
 
 ## Haptics
 Safari gives a web page no way to the Taptic Engine; the app does. After a ping, each marker taps as the radar
@@ -24,23 +30,23 @@ PING, opening a marker's card and the compass button tap too. Markers the line r
 (the one coming toward you wins). With Reduce Motion on there's no line to follow, so a ping gives one tap, for the
 nearest. Nothing plays when Settings → Sounds & Haptics → **System Haptics** is off.
 
-The app only plays what the page asks for (`Haptics` in `RailSonarApp.swift`; the page's side is "haptics" in
+The app only plays what the page asks for (`Haptics` in `StreetcarApp.swift`; the page's side is "haptics" in
 `web/index.html`), so the feel can change with a deploy. Adding the bridge itself was a change to the app:
 **reinstall once** (Run from Xcode, or the next TestFlight build) to get haptics.
 
 ## Install (Mac + Xcode + iPhone)
 1. Install Xcode (Mac App Store) and XcodeGen: `brew install xcodegen`
-2. `cd ios && xcodegen && open RailSonar.xcodeproj`
+2. `cd ios && xcodegen && open Streetcar.xcodeproj`
 3. Xcode → Settings → Accounts → add your Apple ID.
-4. Select the **RailSonar** target → Signing & Capabilities → Team: your Personal Team.
+4. Select the **Streetcar** target → Signing & Capabilities → Team: your Personal Team.
    If Xcode says the bundle ID is taken, change it (e.g. add your initials) in `project.yml` and re-run `xcodegen`.
 5. Plug in the iPhone, tap Trust. On the iPhone: Settings → Privacy & Security → **Developer Mode** → on (restarts).
 6. Choose your iPhone as the run destination → **Run** (⌘R).
 7. First time only, on the iPhone: Settings → General → VPN & Device Management → trust your developer app.
-8. Open Rail Sonar → **Allow While Using App**.
+8. Open **Streetcar?** → **Allow While Using App**.
 
-No Homebrew? Xcode → File → New → Project → iOS App (SwiftUI, name `RailSonar`), replace its
-`RailSonarApp.swift` with this one, delete `ContentView.swift`, replace `Assets.xcassets` with this one, and
+No Homebrew? Xcode → File → New → Project → iOS App (SwiftUI, name `Streetcar`), replace its
+`StreetcarApp.swift` with this one, delete `ContentView.swift`, replace `Assets.xcassets` with this one, and
 under the target's Info tab add *Privacy – Location When In Use Usage Description*.
 
 ## How long it lasts
@@ -60,6 +66,6 @@ The iOS workflow compiles every change to `ios/`. To also have it sign and uploa
 4. Re-run the *iOS app* workflow. Builds appear in TestFlight under internal testing (no review needed for yourself).
 
 ## Open it fast
-- Action Button (15 Pro and later): Settings → Action Button → App → Rail Sonar.
-- Control Center or Lock Screen: add a control → Open App → Rail Sonar.
-- Any iPhone: Settings → Accessibility → Touch → Back Tap → Double Tap → a Shortcut that opens Rail Sonar.
+- Action Button (15 Pro and later): Settings → Action Button → App → **Streetcar?**
+- Control Center or Lock Screen: add a control → Open App → **Streetcar?**
+- Any iPhone: Settings → Accessibility → Touch → Back Tap → Double Tap → a Shortcut that opens **Streetcar?**

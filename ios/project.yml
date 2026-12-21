@@ -1,6 +1,6 @@
-# XcodeGen spec: `brew install xcodegen && xcodegen` in this folder makes RailSonar.xcodeproj.
+# XcodeGen spec: `brew install xcodegen && xcodegen` in this folder makes Streetcar.xcodeproj.
 # CI (.github/workflows/ios.yml) generates and builds it the same way.
-name: RailSonar
+name: Streetcar
 options:
   deploymentTarget:
     iOS: "17.0"
@@ -9,14 +9,14 @@ settings:
     # Your Apple ID team (Xcode → Settings → Accounts → team ID), or leave blank and pick it in Signing & Capabilities.
     DEVELOPMENT_TEAM: ""
 targets:
-  RailSonar:
+  Streetcar:
     type: application
     platform: iOS
-    sources: [RailSonar]
+    sources: [Streetcar]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.github.joe-rayment.railsonar
-        PRODUCT_NAME: RailSonar
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.joe-rayment.railsonar # the old name: kept so the installed app updates in place
+        PRODUCT_NAME: Streetcar
         MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
@@ -24,11 +24,11 @@ targets:
         CODE_SIGN_STYLE: Automatic
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
-      path: RailSonar/Info.plist
+      path: Streetcar/Info.plist
       properties:
-        CFBundleDisplayName: Rail Sonar
+        CFBundleDisplayName: Streetcar? # the Home Screen label; longer names get cut off
         ITSAppUsesNonExemptEncryption: false
-        NSLocationWhenInUseUsageDescription: Rail Sonar uses your location to find the streetcars and trains nearest you, and the compass to point the radar the way you're facing.
+        NSLocationWhenInUseUsageDescription: "Where's my friggin' streetcar uses your location to find the streetcars and trains nearest you, and the compass to point the radar the way you're facing."
         UILaunchScreen:
           UIColorName: LaunchBackground
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]

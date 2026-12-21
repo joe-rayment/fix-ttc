@@ -1,6 +1,6 @@
 {
-  "name": "Rail Sonar",
-  "short_name": "Rail Sonar",
+  "name": "Where's my friggin' streetcar",
+  "short_name": "Streetcar?",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#06110d",

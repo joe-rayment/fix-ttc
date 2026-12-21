@@ -1,4 +1,4 @@
-// Rail Sonar — personal iPhone app.
+// Where's my friggin' streetcar — personal iPhone app.
 //
 // A full-screen web view of the same page that's on GitHub Pages (built from web/), so every deploy updates
 // the app with no reinstall: it fetches the latest page at launch and after a long break. The app supplies location
@@ -14,7 +14,7 @@ let appURL = URL(string: "https://joe-rayment.github.io/wheres-my-friggin-street
 let background = UIColor(red: 0x06 / 255, green: 0x11 / 255, blue: 0x0D / 255, alpha: 1)
 
 @main
-struct RailSonarApp: App {
+struct StreetcarApp: App {
     @Environment(\.scenePhase) private var phase
     @State private var shell = Shell()
 
@@ -50,6 +50,7 @@ final class Shell: NSObject, CLLocationManagerDelegate, WKNavigationDelegate, WK
         config.userContentController.addUserScript(
             WKUserScript(source: "window.RAIL_NATIVE = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         config.userContentController.add(Haptics(), name: "haptic") // window.webkit.messageHandlers.haptic
+        config.userContentController.addScriptMessageHandler(TTCFeed(), contentWorld: .page, name: "ttc") // …messageHandlers.ttc
         web = WKWebView(frame: .zero, configuration: config)
         super.init()
         web.isOpaque = false
@@ -168,6 +169,31 @@ final class Shell: NSObject, CLLocationManagerDelegate, WKNavigationDelegate, WK
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if let url = navigationAction.request.url { UIApplication.shared.open(url) }
         return nil
+    }
+}
+
+/// TTC feeds a web page isn't allowed to read (TTC's server sends no CORS header), fetched for the page: only TTC's
+/// GTFS-realtime feeds. The page takes the bearing of cars that the UmoIQ feed sends no heading for (a diversion, or
+/// cars held in a queue) from its vehicle positions. See "headings the feed leaves out" in web/index.html.
+///
+///     const base64 = await window.webkit.messageHandlers.ttc.postMessage("https://bustime.ttc.ca/gtfsrt/vehicles")
+@MainActor
+final class TTCFeed: NSObject, WKScriptMessageHandlerWithReply {
+    private static let allowed = "https://bustime.ttc.ca/gtfsrt/"
+
+    func userContentController(_ userContentController: WKUserContentController,
+                               didReceive message: WKScriptMessage) async -> (Any?, String?) {
+        guard let s = message.body as? String, s.hasPrefix(Self.allowed), let url = URL(string: s) else {
+            return (nil, "not a TTC feed")
+        }
+        do {
+            let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return (nil, "TTC feed unavailable") }
+            return (data.base64EncodedString(), nil)
+        } catch {
+            return (nil, error.localizedDescription)
+        }
     }
 }
 

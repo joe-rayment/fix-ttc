@@ -20,6 +20,9 @@ async function boot(name, opts = {}) {
 // opens the radar at a scenario and waits for the ping to land
 async function open(name, opts = {}, url = at(name)) {
   const t = await boot(name, opts);
+  // ttc: the app's bridge to TTC's GTFS-realtime vehicle feed answers with this (base64 protobuf)
+  if (opts.ttc) await t.page.addInitScript(b64 => { window.__t.ttc = []; window.webkit.messageHandlers.ttc = {
+    postMessage: async url => (window.__t.ttc.push(url), url === "https://bustime.ttc.ca/gtfsrt/vehicles" ? b64 : Promise.reject(new Error("not a TTC feed"))) }; }, opts.ttc);
   await t.page.goto(url);
   if (opts.native) await t.page.evaluate(({ lat, lon, acc }) => railNative.position(lat, lon, acc, Date.now()), { ...scenarios[name], acc: 8, ...opts.me }); // me: where you stand, how sure GPS is
   await ready(t.page);
@@ -1102,6 +1105,77 @@ test("iPhone app: location turned off says how to fix it, with the error haptic"
   await t.page.waitForFunction(() => /Location is off/.test(document.querySelector("#status").textContent), null, { timeout: 10000 });
   assert.deepEqual(await played(t.page), [{ notify: "error" }]);
   await done(t);
+});
+
+// ---- direction when the feed has none: "all the streetcars say direction unknown today" ----
+// During a disruption cars on a diversion, or held in a queue, come with no trip and heading −4 (none) from UmoIQ.
+// A GTFS-realtime VehiclePosition feed (protobuf), as TTC's bustime.ttc.ca serves it, for the app's bridge to return.
+function gtfsFeed(vehicles) { // [{ id, lat, lon, bearing, ago (s) }]
+  const varint = n => { const o = []; do { const b = n % 128; n = Math.floor(n / 128); o.push(n ? b | 128 : b); } while (n); return o; };
+  const key = (f, w) => varint(f * 8 + w), vint = (f, n) => [...key(f, 0), ...varint(n)];
+  const len = (f, b) => [...key(f, 2), ...varint(b.length), ...b], str = (f, x) => len(f, [...Buffer.from(x)]);
+  const f32 = (f, x) => { const b = Buffer.alloc(4); b.writeFloatLE(x); return [...key(f, 5), ...b]; };
+  const f64 = (f, x) => { const b = Buffer.alloc(8); b.writeDoubleLE(x); return [...key(f, 1), ...b]; };
+  const now = Math.floor(Date.now() / 1000);
+  return Buffer.from([...len(1, [...str(1, "2.0"), ...vint(3, now)]), ...vehicles.flatMap(v => len(2, [...str(1, "e" + v.id), ...len(4, [
+    ...len(1, [...str(1, "trip-" + v.id), ...str(5, "510")]),
+    ...len(2, [...f32(1, v.lat), ...f32(2, v.lon), ...f32(3, v.bearing), ...f64(4, 12345.5), ...f32(5, 0)]),
+    ...vint(5, now - (v.ago || 5)), ...len(8, [...str(1, v.id), ...str(2, v.id)])])]))]).toString("base64");
+}
+// three cars on Spadina with no trip and no heading: north of you, south of you, and one more north
+const lost = { lat: "43.6474", lon: "-79.3959", heading: "-4", dirTag: undefined, predictable: "false" };
+const lostCars = (south = {}) => addCars("510", { ...lost, id: "4698" }, { ...lost, id: "4699", lat: "43.6440", lon: "-79.3946", ...south },
+  { ...lost, id: "4697", lat: "43.6466", lon: "-79.3956" });
+const ariaOf = (page, id) => blip(page, id).then(b => b && b.aria.replace(/^510, (no trip in TTC's feed, )?/, "").replace(/: details$/, ""));
+
+test("a car with no trip and no heading: the app takes its bearing from TTC's GTFS feed; the website says why it can't tell", async () => {
+  const gtfs = gtfsFeed([
+    { id: "4698", lat: 43.64741, lon: -79.39592, bearing: 160 },  // north of you, heading south: coming
+    { id: "4699", lat: 43.64398, lon: -79.39461, bearing: 165 },  // south of you, heading south: going
+    { id: "4697", lat: 43.6436, lon: -79.3990, bearing: 160 },    // 400 m from where UmoIQ has it: not trusted
+    { id: "4466", lat: 43.6, lon: -79.4, bearing: 10, ago: 600 },  // some other car, 10 min old
+  ]);
+  let t = await open("king-spadina", { native: true, ios: true, ttc: gtfs, edit: lostCars() }), p = t.page;
+  assert.deepEqual(await p.evaluate(() => __t.ttc), ["https://bustime.ttc.ca/gtfsrt/vehicles"], "asked once per ping");
+  assert.equal(await ariaOf(p, "4698"), "coming toward you");
+  assert.equal(await ariaOf(p, "4699"), "moving away");
+  assert.equal(await ariaOf(p, "4697"), "direction unknown");
+  assert.equal(await p.evaluate(() => last.top.find(v => v.id === "4698").heading), 160);
+  let s = await carCard(p, "4697");
+  assert.match(s, /Direction unknown ?TTC's feed has this car on no trip.+No heading from TTC either \(often a diversion, or cars held in a queue\)\. Ping again once it moves\./);
+  s = await carCard(p, "4698");
+  assert.match(s, /Coming toward you/); assert.doesNotMatch(s, /No heading from TTC/);
+  assert.deepEqual(t.errors, []); await t.ctx.close();
+
+  // GTFS that's minutes old isn't believed either
+  t = await open("king-spadina", { native: true, ios: true, edit: lostCars(),
+    ttc: gtfsFeed([{ id: "4697", lat: 43.6466, lon: -79.3956, bearing: 160, ago: 240 }, { id: "4698", lat: 43.6474, lon: -79.3959, bearing: 160, ago: 100 }]) }); p = t.page;
+  assert.equal(await ariaOf(p, "4697"), "direction unknown");
+  assert.equal(await ariaOf(p, "4698"), "coming toward you");
+  assert.deepEqual(t.errors, []); await t.ctx.close();
+
+  // the website (no bridge), and an app built before the bridge: no GTFS, so no direction for any of them yet
+  for (const opts of [{}, { native: true, ios: true }]) {
+    t = await open("king-spadina", { ...opts, edit: lostCars() }); p = t.page;
+    for (const id of ["4698", "4699", "4697"]) assert.equal(await ariaOf(p, id), "direction unknown", `${id} ${JSON.stringify(opts)}`);
+    assert.deepEqual(t.errors, []); await t.ctx.close();
+  }
+});
+
+test("a car with no heading that has moved on since an earlier ping is going that way", async () => {
+  let at4699 = { lat: "43.6440", lon: "-79.3946" }; // south of you on Spadina
+  const t = await open("king-spadina", { edit: (url, j) => lostCars(at4699)(url, j) }), p = t.page;
+  assert.equal(await ariaOf(p, "4699"), "direction unknown");
+  at4699 = { lat: "43.6434", lon: "-79.3943" }; // 70 m further south, reported a few seconds later
+  await p.waitForTimeout(3500); await p.evaluate(() => ping()); await p.waitForTimeout(300);
+  assert.equal(await ariaOf(p, "4699"), "moving away");
+  const h = await p.evaluate(() => last.top.find(v => v.id === "4699"));
+  assert.ok(h.heading > 150 && h.heading < 180 && h.headingFrom === "moved", JSON.stringify(h));
+  assert.equal(await ariaOf(p, "4698"), "direction unknown", "a car that hasn't moved still can't be told");
+  // what it was seen doing is kept for a few minutes: a reload (iOS dropping the tab) still knows
+  await p.reload(); await ready(p); await p.waitForTimeout(300);
+  assert.equal(await ariaOf(p, "4699"), "moving away");
+  assert.deepEqual(t.errors, []); await t.ctx.close();
 });
 
 // ---- haptics: the app plays what the page asks its bridge for (recorded by the harness, with when) ----

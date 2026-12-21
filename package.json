@@ -1,5 +1,5 @@
 {
-  "name": "rail-sonar",
+  "name": "wheres-my-friggin-streetcar",
   "private": true,
   "description": "Sonar for the nearest real TTC streetcars and trains: website + iPhone app shell",
   "scripts": {

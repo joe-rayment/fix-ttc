@@ -21,6 +21,6 @@ fs.writeFileSync(file, built);
 fs.rmSync(railFile);
 // the site briefly lived at /web/; send old bookmarks and Home Screen icons to the root
 fs.mkdirSync(path.join(out, "web"));
-fs.writeFileSync(path.join(out, "web", "index.html"), `<!doctype html><meta charset="utf-8"><title>Rail Sonar</title>
-<script>location.replace("../" + location.search + location.hash)</script><a href="../">Rail Sonar</a>\n`);
+fs.writeFileSync(path.join(out, "web", "index.html"), `<!doctype html><meta charset="utf-8"><title>Where's my friggin' streetcar</title>
+<script>location.replace("../" + location.search + location.hash)</script><a href="../">Where's my friggin' streetcar</a>\n`);
 console.log(`_site/ built: ${fs.readdirSync(out).join(", ")} (build ${sha} · ${date})`);

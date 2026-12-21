@@ -1,4 +1,4 @@
-# Rail Sonar
+# Where's my friggin' streetcar
 
 Full-screen sonar for iPhone. You are the centre; tap it to ping. The **5 nearest real TTC streetcars and subway/LRT trains** appear as dots with direction arrows: solid = coming toward you, hollow = moving away, dashed amber ring + ↩ = short turn (hollow if it turns back before your stop). Tap a dot for route (with TTC's branch letter when the trip has one: 504A, 504B), direction, ETA at your nearest stop, distance, car number, and the stop (or station) on its route nearest you: which pole exactly, how far the vehicle is from it along the track, how far you are from it, and whether TTC's own data says the car will stop there. Tapping another dot swaps the card; tapping empty space closes it. A tap goes to the nearest dot within 28 px, so a nearer vehicle's label can't swallow it. Replacement buses are ignored.
 
@@ -7,6 +7,7 @@ The radar turns with your phone: up is the way you're facing, so the dots line u
 ## How "no replacement buses" works
 - **Streetcars** (UmoIQ/NextBus live GPS): TTC runs replacement buses under streetcar route numbers (501, 504, 506…). Every vehicle has a fleet number; only TTC's streetcar fleet (#4400–4699, Flexity) is shown. The status line says how many buses were ignored.
 - **Subway & LRT** (Lines 1, 2, 4, 5, 6): TTC publishes no train GPS, so positions are estimated from TTC's Next Train Arrival System (`ntas.ttc.ca`) "next train in N min" at the platforms near you, walked back along the scheduled run times (`rail-lines.js`). Shuttle buses never appear in NTAS.
+- **Direction when TTC sends none.** During a disruption, cars on a diversion or held in a queue often come with no trip and no heading. The iPhone app reads their bearing from TTC's GTFS-realtime feed (`bustime.ttc.ca`), which a web page can't (no CORS). The app and the website both work it out from how far a car has moved since an earlier ping (sightings kept 5 min). Otherwise the card says "Direction unknown" and why.
 
 Static page, no server, no API keys. Both feeds allow browser access (CORS).
 
