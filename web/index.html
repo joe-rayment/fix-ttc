@@ -165,9 +165,9 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
   <div class="sh-head"><div class="sh-title">Rail Sonar</div><button class="x" type="button" data-close aria-label="Close">×</button></div>
   <p>The centre is you. Tap it to ping: the radar line sweeps round once and each vehicle lights up as the line
     reaches it. Tap a dot for details: its number, the stop nearest you on its route, how far it is from that stop
-    (along the track) and how far you are. The radar turns with your
+    (along the track) and how far you are. Another dot swaps the card; empty space closes it. The radar turns with your
     phone, so up is the way you're facing; tap the compass for north-up. The 5 nearest are labelled, others are faint;
-    ones off the edge of the screen show their distance.</p>
+    ones off the edge of the screen show their distance. A trip TTC runs as a lettered branch is labelled with it (504B).</p>
   <p>Only real streetcars (TTC fleet #4400–4699) and subway/LRT trains are shown. Replacement buses running under streetcar
     route numbers never count toward the 5 nearest; within 150 m they appear as grey ✕ squares so you can check the
     vehicle in front of you. Arrows show direction of travel. Solid, glowing dots are coming toward you; hollow rings are moving away.</p>
@@ -455,14 +455,14 @@ function streetcarRoutes() {
 // Kept for 6 hours. fresh: fetch it again now (a car is on a pattern this copy doesn't have: TTC has changed the route).
 const rcMem = new Map(), rcAt = new Map(); // rcAt: when each was last fetched from TTC by this page
 function routeConfig(tag, fresh) {
-  if (fresh) { rcMem.delete(tag); disk.set("rc.v5." + tag, null); }
-  if (!rcMem.has(tag)) rcMem.set(tag, store("rc.v5." + tag, 6 * 3600e3, async () => {
+  if (fresh) { rcMem.delete(tag); disk.set("rc.v6." + tag, null); }
+  if (!rcMem.has(tag)) rcMem.set(tag, store("rc.v6." + tag, 6 * 3600e3, async () => {
     const r = (await umo(`command=routeConfig&a=ttc&r=${encodeURIComponent(tag)}&terse&verbose`)).route;
     rcAt.set(tag, Date.now());
     const stops = {}; arr(r.stop).forEach(s => { stops[s.tag] = [+s.lat, +s.lon, s.title, s.stopId]; }); // kept compact: this is what's stored
     return {
       title: String(r.title || tag).replace(/^(\d+)-/, "$1 "), stops,
-      dirs: arr(r.direction).map(d => ({ tag: d.tag, name: d.name, title: d.title, ui: String(d.useForUI) === "true",
+      dirs: arr(r.direction).map(d => ({ tag: d.tag, name: d.name, title: d.title, ui: String(d.useForUI) === "true", branch: d.branch,
         seq: arr(d.stop).map(x => x.tag).filter(t => stops[t]) })),
     };
   }).then(raw => ({
@@ -471,6 +471,8 @@ function routeConfig(tag, fresh) {
       const all = d.seq.map(tag => { const [lat, lon, title, id] = raw.stops[tag]; return { tag, lat, lon, title, id }; }); // id: the stop number on its pole
       return {
         tag: d.tag, idx: String(d.tag).split("_")[1], name: d.name, ui: d.ui, all, end: all[all.length - 1],
+        // the branch TTC runs the trip as, when it's lettered ("504B"; also on the car's sign): TTC's own label for it
+        branch: new RegExp(`^${tag}[A-Z]$`).test(String(d.branch).toUpperCase()) ? String(d.branch).toUpperCase() : "",
         dest: (String(d.title).match(/towards (.+)$/) || [])[1] || "",
         bus: /bus/i.test(`${d.tag} ${d.title}`), shortTitle: /short turn/i.test(d.title),
         len: all.reduce((a, s, i) => i ? a + meters(all[i - 1], s) : 0, 0),
@@ -586,6 +588,7 @@ async function describeStreetcars(pos, list, fleet = list) {
     const dir = rc && c.dirTag && (rc.dirs.find(d => d.tag === c.dirTag) || rc.dirs.find(d => d.idx === idx && !d.bus) || rc.dirs.find(d => d.idx === idx));
     c.routeName = rc ? rc.title.replace(/^\d+\s*/, "") : "";
     if (dir) { c.dirName = dir.name; c.dest = dir.dest; c.turn = shortTurn(rc, c.route, dir, fleet, pos); }
+    c.branch = dir && dir.tag === c.dirTag ? dir.branch : ""; // (not a stand-in pattern's)
     c.approaching = c.heading == null ? null : angDiff(c.heading, bearing(c, pos)) < 90;
     // (a car that turns back before reaching you is measured to your stop on the usual trip, which its own doesn't have)
     const P = (dir && c.turn && c.turn.beforeYou && usualPattern(rc, c.route, dir.idx, fleet)) || dir, stops = P ? P.stops : [];
@@ -700,7 +703,7 @@ let sel = null;        // the vehicle whose details are open
 let busy = false, lastPing = 0;
 
 const colorOf = v => v.kind === "sc" ? "var(--sc)" : v.kind === "bus" ? "#8a9a94" : v.color;
-const labelOf = v => v.kind === "train" ? v.line : v.route;
+const labelOf = v => v.kind === "train" ? v.line : v.branch || v.route; // "504B" when TTC runs the trip as a lettered branch
 const keyOf = v => v.kind === "train" ? null : v.kind + v.id;
 const isAway = v => v.approaching === false || !!(v.turn && v.turn.beforeYou); // moving away, or turns back before reaching you: drawn hollow
 
@@ -1057,7 +1060,7 @@ const cardHead = (badge, title, dest) => `<div class="sh-head">${badge}
 const gpsText = v => `GPS ${v.age < 90 ? v.age + " s" : Math.round(v.age / 60) + " min"} ago${v.speed > 3 ? `, ${Math.round(v.speed)} km/h` : ", stopped"}`;
 function vehicleCard(v) { // a streetcar or a train
   const sc = v.kind === "sc", turn = v.turn;
-  const badge = sc ? `<span class="badge" style="background:var(--sc);color:#fff">${esc(v.route)}</span>`
+  const badge = sc ? `<span class="badge" style="background:var(--sc);color:#fff">${esc(labelOf(v))}</span>`
                    : `<span class="badge" style="background:${v.color};color:${v.text}">${esc(v.line)}</span>`;
   const dir = v.dirName ? (sc ? `${v.dirName}bound` : v.dirName) : "";
   const stopName = v.stop ? (sc ? shortStop(v.stop.title) : v.stop.title) : "";
@@ -1077,7 +1080,7 @@ function vehicleCard(v) { // a streetcar or a train
     <div class="sh-meta">${meta.join(" · ")}</div>${stopHTML(v)}`;
 }
 function busCard(v) {
-  return `${cardHead(`<span class="badge" style="background:#33413c;color:#cfd8d4">${esc(v.route)}</span>`,
+  return `${cardHead(`<span class="badge" style="background:#33413c;color:#cfd8d4">${esc(labelOf(v))}</span>`,
       esc(v.routeName || "Route " + v.route) + (v.dirName ? ` · ${esc(v.dirName)}bound` : ""), v.dest)}
     <div class="sh-id"><span class="chip warn">✕ Replacement bus</span> bus <b>${esc(v.id)}</b></div>
     <div class="sh-big busbig">Not a streetcar</div>
@@ -1283,9 +1286,24 @@ function redraw(animate = false) { renderSheet(); render(animate); setHint(); }
 // ---- events ---------------------------------------------------------------
 function select(v) { sel = v; redraw(); } // open a marker's card, or (null) close the one that's open
 $("#ping").addEventListener("click", e => { e.stopPropagation(); if (!busy) feel({ impact: "medium", intensity: 0.8 }); ping(); });
+// A tap goes to the marker whose dot is nearest your finger, worked out from where the dots are drawn. Each
+// marker's touch area (a circle round its dot, and its label) overlaps its neighbours' dots when the radar is
+// crowded, as it is with a card open, and the one drawn on top (the nearest vehicle) would otherwise take the tap.
+const REACH = 28; // px from a dot's centre that still counts as tapping it
+function tappedOn(e) {
+  if (!last || !view) return null;
+  const svg = $("#radar"), ctm = svg.getScreenCTM();
+  if (e.detail && ctm) { // (a click with no pointer behind it, from the keyboard or a screen reader, goes to its target)
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(ctm.inverse());
+    let best = null, bd = REACH;
+    for (const it of view.items) { const d = Math.hypot(it.x - p.x, it.y - p.y); if (d < bd) { bd = d; best = it.v; } }
+    if (best) return best;
+  }
+  const g = e.target.closest(".blip[data-i],.blip[data-b]"); // no dot that near: a label is a tap on its vehicle
+  return g ? (g.dataset.b != null ? last.close[+g.dataset.b] : last.top[+g.dataset.i]) : null;
+}
 $("#radar").addEventListener("click", e => {
-  const g = e.target.closest(".blip[data-i],.blip[data-b]");
-  const v = g && last ? (g.dataset.b != null ? last.close[+g.dataset.b] : last.top[+g.dataset.i]) : null;
+  const v = tappedOn(e); // another dot with a card open: its card replaces that one; empty space: the card closes
   if (v) { disk.set("tapped", 1); $("#info").hidden = true; feel({ selection: true }); }
   select(v);
 });

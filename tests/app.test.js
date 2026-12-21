@@ -149,6 +149,12 @@ const blip = (page, id) => page.evaluate(id => {
     hint: document.querySelector("#hint").textContent, hintFits: document.querySelector("#hint").scrollWidth <= innerWidth };
 }, id);
 
+// opens a replacement bus's card by its number
+const busCard = async (page, id) => {
+  const i = await page.evaluate(id => last.close.findIndex(b => b.id === id), id);
+  await closeCard(page); await page.locator(`.blip[data-b='${i}']`).dispatchEvent("click"); await page.waitForTimeout(200);
+  return sheetText(page);
+};
 // opens a car's card by its number (tapping its marker, whatever lies over it)
 const carCard = async (page, id) => {
   const b = await blip(page, id); assert.ok(b, `car ${id} is among the 5 nearest`);
@@ -570,6 +576,69 @@ test("launch coordinates are removed from the address after use", async () => {
   await done(t);
 });
 
+test("a trip TTC runs as a lettered branch says so on its dot and its card; the rest show the route number", async () => {
+  // As recorded, TTC labels some 504 trip patterns as branches: 504a to Dundas West, 504c replacement buses
+  const me = scenarios["king-spadina"], near = (n, e) => ({ lat: String(me.lat + n / 111132), lon: String(me.lon + e / 80500), heading: "253" });
+  const t = await open("king-spadina", { edit: addCars("504", { id: "4697", dirTag: "504_1_BRDW", ...near(-40, 30) }, { id: "4698", dirTag: "504_1_504Acon", ...near(-40, 60) },
+    { id: "8998", dirTag: "504_1_504Cbus", ...near(-45, 20) }) }), p = t.page;
+  const lettered = await blip(p, "4697"), plain = await blip(p, "4698");
+  assert.match(lettered.label, /^504A\d/); assert.match(lettered.aria, /^504A, /);
+  assert.match(plain.label, /^504\d/);
+  assert.match(await carCard(p, "4697"), /^504A King · Westbound/);
+  assert.match(await carCard(p, "4698"), /^504 King · Westbound/);
+  assert.match(await busCard(p, "8998"), /^504C King · Westbound.*✕ Replacement bus/);
+  // a car on a pattern the layout doesn't have is placed on the nearest one, but doesn't take its branch name
+  const stand = await p.evaluate(async () => { const c = { kind: "sc", id: "4699", route: "504", dirTag: "504_0_new", heading: 73, lat: last.pos.lat, lon: last.pos.lon };
+    await describeStreetcars(last.pos, [c]); return [c.dirName, c.branch, (await routeConfig("504")).dirs.find(d => d.idx === "0" && !d.bus).branch]; });
+  assert.deepEqual(stand, ["East", "", "504B"], "the stand-in is a 504B pattern; the car isn't called 504B for it");
+  assert.deepEqual(t.errors, []); await t.ctx.close(); // (the added cars' stops ask TTC for arrivals the recording doesn't have)
+});
+
+// where a marker's dot is on screen
+const dotAt = (page, id) => page.evaluate(id => {
+  const it = view.items.find(it => it.v.id === id), m = document.querySelector("#radar").getScreenCTM(), q = new DOMPoint(it.x, it.y).matrixTransform(m);
+  return { x: q.x, y: q.y };
+}, id);
+const openId = page => page.evaluate(() => sel && sel.id);
+test("with a card open, tapping another dot opens its card instead, even where the nearer vehicle's touch area covers it", async () => {
+  // two streetcars a few metres from you, their dots side by side on the 0 m ring
+  const me = scenarios["king-spadina"], at = (m, deg) => ({ lat: String(me.lat + m * Math.cos(deg * Math.PI / 180) / 111132), lon: String(me.lon + m * Math.sin(deg * Math.PI / 180) / 80500) });
+  const t = await open("king-spadina", { device: "iPhone SE", edit: addCars("504", { id: "4696", dirTag: "504_0_504Acon", heading: "74", ...at(3, 0) }, { id: "4697", dirTag: "504_0_504Acon", heading: "74", ...at(6, 25) }) }), p = t.page;
+  const tap = async (id, off = [0, 0]) => { const q = await dotAt(p, id); await p.touchscreen.tap(q.x + off[0], q.y + off[1]); await p.waitForTimeout(250); };
+  await tap("4696");
+  assert.equal(await openId(p), "4696");
+  const a = await dotAt(p, "4696"), b = await dotAt(p, "4697"), gap = Math.hypot(a.x - b.x, a.y - b.y);
+  const top = await p.evaluate(({ x, y }) => { const g = document.elementFromPoint(x, y).closest(".blip"); return g && g.dataset.i; }, b);
+  assert.ok(gap < 28 && top === await p.evaluate(() => String(last.top.findIndex(v => v.id === "4696"))), `the open car's touch area lies over the other dot (${gap.toFixed(0)} px apart)`);
+  // a finger isn't exact: 8 px off the dot, square to the line between the two
+  const side = [-(b.y - a.y) / gap * 8, (b.x - a.x) / gap * 8];
+  await tap("4697", side);
+  assert.equal(await openId(p), "4697", "tapping the other dot replaces the card");
+  assert.match(await sheetText(p), /car 4697/);
+  await tap("4696");
+  assert.equal(await openId(p), "4696", "and back");
+
+  // a tap that's under way when the radar is rebuilt (GPS moved you) still lands
+  const cdp = await p.context().newCDPSession(p), q = await dotAt(p, "4697");
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: q.x, y: q.y }] });
+  await p.evaluate(() => redraw()); await p.waitForTimeout(60);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await p.waitForTimeout(250);
+  assert.equal(await openId(p), "4697");
+
+  // empty radar, away from every dot and label: the card closes
+  const empty = await p.evaluate(() => {
+    const top = document.querySelector("#sheet").getBoundingClientRect().top, ping = document.querySelector("#ping").getBoundingClientRect(), m = document.querySelector("#radar").getScreenCTM();
+    for (let y = 90; y < top - 10; y += 6) for (let x = 20; x < innerWidth - 20; x += 6) {
+      const el = document.elementFromPoint(x, y), q = new DOMPoint(x, y).matrixTransform(m.inverse());
+      if (el && el.closest("svg#radar") && !el.closest(".blip") && Math.hypot(x - (ping.x + ping.width / 2), y - (ping.y + ping.height / 2)) > ping.width && view.items.every(it => Math.hypot(it.x - q.x, it.y - q.y) > 40)) return { x, y };
+    }
+  });
+  assert.ok(empty, "there's empty radar above the card");
+  await p.touchscreen.tap(empty.x, empty.y); await p.waitForTimeout(250);
+  assert.equal(await openId(p), null); assert.equal(await sheetText(p), "");
+  assert.deepEqual(t.errors, []); await t.ctx.close();
+});
+
 test("tapping a dot opens its card: car number, and the stop to catch it at", async () => {
   let t, i = -1;
   for (const name of Object.keys(scenarios)) { // whichever recording has a streetcar coming toward you
@@ -724,11 +793,6 @@ test("the corner is worked out from TTC's name for the stop and the way cars pas
 
 // ---- is this the right stop? What says so, and what says not ----
 const partway = (a, b, f) => ({ lat: String(a.lat + f * (b.lat - a.lat)), lon: String(a.lon + f * (b.lon - a.lon)) }); // f of the way from a to b
-const busCard = async (page, id) => {
-  const i = await page.evaluate(id => last.close.findIndex(b => b.id === id), id);
-  await closeCard(page); await page.locator(`.blip[data-b='${i}']`).dispatchEvent("click"); await page.waitForTimeout(200);
-  return sheetText(page);
-};
 
 test("a pole this trip doesn't use is called out, loudest when it's the one you're nearer", async () => {
   // As recorded: 504 streetcars turn up Spadina and board north of King (#7353); the replacement buses stay on King
