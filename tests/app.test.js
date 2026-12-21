@@ -149,6 +149,13 @@ const blip = (page, id) => page.evaluate(id => {
     hint: document.querySelector("#hint").textContent, hintFits: document.querySelector("#hint").scrollWidth <= innerWidth };
 }, id);
 
+// opens a car's card by its number (tapping its marker, whatever lies over it)
+const carCard = async (page, id) => {
+  const b = await blip(page, id); assert.ok(b, `car ${id} is among the 5 nearest`);
+  await closeCard(page); await page.locator(`.blip[data-i='${b.i}']`).dispatchEvent("click"); await page.waitForTimeout(200); // (another marker's label may lie over it)
+  return sheetText(page);
+};
+
 test("a short-turning streetcar is marked ↩ and its card says where it turns back", async () => {
   const t = await open("king-spadina", { device: "iPhone SE", edit: add510("4690", "510_0_510B") }); // ends at Queens Quay, not Union
   const b = await blip(t.page, "4690");
@@ -277,9 +284,10 @@ for (const device of ["iPhone 13", "iPhone SE"]) {
     const me = scenarios["king-spadina"];
     const t = await open("king-spadina", { device, edit: addCars("504",
       { id: "4696", dirTag: "504_0_504Acon", lat: String(me.lat + 3 / 110540), lon: String(me.lon), heading: "74" }) });
+    assert.equal(await sheetText(t.page), "", "no card opens by itself, even for the car right beside you");
     for (const card of ["open", "closed"]) {
       if (card === "closed") await closeCard(t.page);
-      else assert.match(await sheetText(t.page), /car 4696.*<10 m N of you/, "its card opens by itself and gives the distance");
+      else assert.match(await carCard(t.page, "4696"), /car 4696 · the number on the one in front of you should match.*<10 m N of you/, "tapped: its card gives the distance, and says to check its number");
       const R = await radarRead(t.page), car = R.items.find(i => i.id === "4696");
       assert.ok(car && car.d < 5, `car is ${car && car.d} m away`);
       assert.ok(car.r > R.btn && Math.abs(car.r - R.R0) < 3, `card ${card}: marker ${car.r.toFixed(1)} px out, 0 m ring at ${R.R0} px, button edge at ${R.btn} px`);
@@ -716,11 +724,6 @@ test("the corner is worked out from TTC's name for the stop and the way cars pas
 
 // ---- is this the right stop? What says so, and what says not ----
 const partway = (a, b, f) => ({ lat: String(a.lat + f * (b.lat - a.lat)), lon: String(a.lon + f * (b.lon - a.lon)) }); // f of the way from a to b
-const carCard = async (page, id) => {
-  const b = await blip(page, id); assert.ok(b, `car ${id} is among the 5 nearest`);
-  await closeCard(page); await page.locator(`.blip[data-i='${b.i}']`).dispatchEvent("click"); await page.waitForTimeout(200); // (another marker's label may lie over it)
-  return sheetText(page);
-};
 const busCard = async (page, id) => {
   const i = await page.evaluate(id => last.close.findIndex(b => b.id === id), id);
   await closeCard(page); await page.locator(`.blip[data-b='${i}']`).dispatchEvent("click"); await page.waitForTimeout(200);
@@ -1113,7 +1116,7 @@ test("iPhone app: the vehicle right beside you has its own pattern: success for 
     const t = await openApp("king-spadina", { edit: addCars("504", { id, ...beside }) });
     const m = t.marks.find(m => m.id === id);
     assert.ok(m && m.d < 5, `${id} is beside you`);
-    assert.match(await sheetText(t.page), id === "4696" ? /✓ Streetcar.*car 4696/ : /✕ Replacement bus.*bus 8999/, "its card is open");
+    assert.equal(await sheetText(t.page), "", "the taps say it's there; no card opens by itself");
     await t.page.waitForTimeout(2100);
     const taps = await played(t.page, true), special = taps.filter(tap => tap.notify);
     assert.deepEqual(special.map(tap => tap.notify), [want], JSON.stringify(taps));

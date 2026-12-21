@@ -189,7 +189,7 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
   <p>Where you are comes from GPS only. A ping waits up to 5 s for a fix good to ±20 m, and the top line shows what
     it got (“you ±5 m”). Without one it says “rough location” and draws a dashed amber circle: you, and so everything
     else, could be that far off. After a ping the radar follows your phone as the fix sharpens or you walk.</p>
-  <p>Verify: ping when a vehicle is at your stop. Its card opens automatically with its fleet number, which is painted on
+  <p>Verify: ping when a vehicle is at your stop and tap its dot. Its card has its fleet number, which is painted on
     the vehicle. Streetcar positions are ~10 s old GPS, nudged forward by speed; expect ~10–20 m when stopped and
     ~20–50 m when moving.</p>
   <p>Train positions are estimated from TTC's next-train times (marked ~).
@@ -221,7 +221,7 @@ const YARDS = [
 ];
 const inYard = p => YARDS.some(([s, n, w, e]) => p.lat > s - 2e-4 && p.lat < n + 2e-4 && p.lon > w - 3e-4 && p.lon < e + 3e-4);
 const VERIFY_M = 150;        // replacement buses this close are shown (grey) so you can check the vehicle in front of you
-const HERE_M = 60;           // a vehicle this close opens its card automatically after a ping
+const HERE_M = 60;           // a vehicle this close is the one beside you: its own haptic, and its card asks you to check its number
 const MIN_SCAN_MS = 400;     // let the radar line turn a little before results start appearing
 
 // ---- helpers --------------------------------------------------------------
@@ -1268,9 +1268,9 @@ function show(found) {
   last.meta.time = new Date().toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit", timeZone: "America/Toronto" });
   pinged = pos.live ? { lat: pos.lat, lon: pos.lon, acc: pos.acc, t: Date.now() } : null; recentred = Date.now();
   sel = prev ? marked.find(v => keyOf(v) === prev) || null : null;
-  // something right next to you (the vehicle at your stop?) → open its card so you can check its number
+  // something right next to you (the vehicle at your stop?): marked, not opened; a card opens only when you tap
   const here = marked.filter(v => v.kind !== "train" && v.d <= HERE_M + Math.min(pos.acc || 0, 40)).sort(byDist)[0];
-  if (here && !sel) { here.here = true; sel = here; }
+  if (here) here.here = true;
   document.body.classList.remove("scanning");
   redraw(true);
   feelReveal(view.items);
