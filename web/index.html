@@ -63,7 +63,16 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 .headup .fov{opacity:1}
 #hint{position:absolute;left:0;right:0;bottom:calc(var(--sb) + 18px);text-align:center;font-size:13px;color:var(--muted);
   pointer-events:none;transition:opacity .3s;white-space:nowrap}
-.sheet-open #hint{opacity:0}
+.sheet-open #hint,.riding #hint{opacity:0}
+#ride{position:absolute;left:10px;right:10px;bottom:calc(var(--sb) + 10px);max-width:480px;margin:0 auto;display:flex;align-items:center;gap:12px;
+  padding:10px 14px;border-radius:16px;border:1px solid #1f4a3a;background:var(--sheet);color:var(--muted);font:inherit;font-size:14px;line-height:1.35;text-align:left;cursor:pointer}
+#ride[hidden],.sheet-open #ride{display:none}
+#ride.bad{border-color:var(--warn)}
+#ride .rt{min-width:0}
+#ride b{display:block;color:var(--ink);font-size:15px}
+#ride .rt>span{display:block}
+#ride .ok{color:var(--sonar)}
+#ride .warn{color:var(--warn);font-weight:600}
 .lg i{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 5px 0 0;vertical-align:-.5px}
 .lg .on{background:var(--ink);box-shadow:0 0 0 3px #e8f3ee33}
 .lg .off{border:2px solid var(--ink);width:10px;height:10px;opacity:.85}
@@ -166,6 +175,7 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
     <path class="n" d="M0,-11 L4,0 L-4,0 Z"/><path class="s" d="M0,11 L4,0 L-4,0 Z"/></g></svg></button>
   <button id="infoBtn" type="button" aria-label="About">i</button></div>
 <div id="hint"></div>
+<button id="ride" type="button" aria-live="polite" hidden></button>
 
 <section id="sheet" class="sheet" hidden aria-live="polite"></section>
 <section id="info" class="sheet" hidden>
@@ -192,6 +202,10 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
   <p>A dashed amber ring and ↩&#xFE0E; mark a short turn: TTC has put that car on a trip that ends partway along the route.
     If it turns back before your stop it's drawn hollow. Short turns ordered on the spot show up as soon as dispatch
     reassigns the car, often only a few stops ahead, so ping again before you commit.</p>
+  <p>On board: once you've moved at vehicle speed (16 km/h) with this open, it works out which TTC vehicle you're on, usually
+    within a minute, and a strip at the bottom says so: its number, where it ends, the streets still to come. Amber means it turns
+    back early, has left its route, changed route, or a car ahead has gone off the route. It keeps checking until you get off.
+    Subway and LRT trains can't be recognized: TTC doesn't publish where they are.</p>
   <p>The ring round the PING button is you: 0 m. Every other ring's label is exactly how far away anything on that
     ring is, and every marker says its distance too. The picture is to scale unless the five nearest are too far
     apart to show that way; then it tightens with distance (the outer rings bunch up) and the labels stay true.
@@ -333,6 +347,7 @@ const SETTLE_MS = 5000;  // how long a ping waits for GPS before it draws from a
 const QUIET_MS = 1500;   // a computer has no GPS: once its one Wi-Fi fix is in and nothing more comes, go with it
 const ROUGH_ACC = 500;   // m: this rough on a phone usually means Precise Location is switched off
 const HEAD_ACC = 150;    // m: a fix this good, while still waiting for GPS, is close enough to start fetching for
+const WATCH_MS = 15 * 60e3; // the page left open keeps GPS on this long: enough to wait for a streetcar, get on, and be told which one it is
 const HAS_GPS = NATIVE || matchMedia("(pointer: coarse)").matches; // phones and tablets
 const fmtAcc = a => a >= 1000 ? `${(a / 1000).toFixed(a < 10000 ? 1 : 0)} km` : `${Math.max(1, Math.round(a))} m`;
 let fix = null;          // latest { lat, lon, acc, t, seen, aged (was already old when delivered), old (from before the watch restarted) }
@@ -344,6 +359,7 @@ function onFix(lat, lon, acc, t) {
   if (!isFinite(lat) || !isFinite(lon)) return;
   const now = Date.now(); t = t > 0 && Math.abs(now - t) < 3600e3 ? Math.min(now, t) : now;
   acc = acc > 0 ? acc : 0; fixDenied = false;
+  if (now - t < 10000) moved({ lat, lon, acc, t });
   // Fixes wobble. A rougher reading of the spot we already hold a sharper, fresh one for is not an improvement.
   if (fix && !fix.old && !fix.aged && now - fix.t < 4000 && acc > fix.acc * 1.5 + 3 && meters(fix, { lat, lon }) < acc) fix.seen = now;
   else fix = { lat, lon, acc, t, seen: now, aged: now - t > 10000, old: false };
@@ -351,7 +367,7 @@ function onFix(lat, lon, acc, t) {
 }
 function watchStart() {
   clearTimeout(watchIdle);
-  if (!NATIVE) watchIdle = setTimeout(watchStop, 120000); // not while the radar just sits open
+  if (!NATIVE) watchIdle = setTimeout(watchStop, WATCH_MS); // not while the radar just sits open
   if (NATIVE || watchId != null || !navigator.geolocation) return;
   watchSince = Date.now(); if (fix) fix.old = true;
   watchId = navigator.geolocation.watchPosition(
@@ -617,6 +633,13 @@ function vehiclePositions(buf) {
       out.set(text.decode(buf.subarray(id[0], id[1])), { lat: p.get(1), lon: p.get(2), bearing: p.get(3), t: (vp.get(5) || 0) * 1000 });
   }
   return out;
+}
+function serviceAlerts(buf) { // → [{ routes, text }]
+  const all = (r, f) => pbFields(buf, r[0], r[1]).filter(x => x[0] === f && Array.isArray(x[1])).map(x => x[1]), text = new TextDecoder(), str = r => r ? text.decode(buf.subarray(r[0], r[1])) : "";
+  return all([0, buf.length], 2).flatMap(e => all(e, 5)).map(a => { // FeedEntity.alert
+    const words = f => all(a, f).flatMap(t => all(t, 1)).map(t => str(all(t, 1)[0]))[0] || ""; // TranslatedString.translation.text
+    return { routes: all(a, 5).map(s => str(all(s, 2)[0])).filter(Boolean), text: words(11) || words(10) }; // informed_entity.route_id · description, or header
+  });
 }
 async function fillHeadings(list) {
   const blind = list.filter(v => v.kind !== "train" && v.heading == null);
@@ -925,7 +948,8 @@ function geom() {
   const st = parseFloat(cs.paddingTop) || 0, sb = parseFloat(cs.paddingBottom) || 0;
   // markers stay between the status line and the bottom edge; the radar centre (you + PING) is mid-screen
   const topY = st + 58;
-  let botY = h - sb - 50, cy = h / 2;
+  const strip = $("#ride").offsetHeight; // "you're on…", when it's showing
+  let botY = h - sb - 50 - (strip ? strip - 10 : 0), cy = h / 2;
   // a vehicle card is open: move the radar up into the space above it, so PING and the dots stay uncovered
   // (the card's max-height leaves at least ~150 px for this)
   const card = $("#sheet");
@@ -935,7 +959,7 @@ function geom() {
   }
   // yb: lowest a marker's centre may sit (over the hint line when there's no card; clear of the card when there is)
   return { w, h, cy, diag: Math.hypot(w / 2, Math.max(cy, h - cy)), hw: w / 2 - 44, hTop: cy - topY, hBot: botY - cy,
-    yb: botY - cy + (card.hidden ? 18 : 4) };
+    yb: botY - cy + (card.hidden && !strip ? 18 : 4) };
 }
 
 // The PING button is you, so distance on the radar is measured outward from the button's rim (R0), not from the
@@ -1261,7 +1285,7 @@ function renderSheet() {
   const sh = $("#sheet"), v = sel;
   document.body.classList.toggle("sheet-open", !!v);
   sh.hidden = !v;
-  if (v) setHTML(sh, v.kind === "bus" ? busCard(v) : vehicleCard(v));
+  if (v) setHTML(sh, v === RIDE ? rideCard(ride) : v.kind === "bus" ? busCard(v) : vehicleCard(v));
   updateDirections();
 }
 const cardHead = (badge, title, dest) => `<div class="sh-head">${badge}
@@ -1482,7 +1506,7 @@ function show(found) {
   last = found;
   last.meta.time = new Date().toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit", timeZone: "America/Toronto" });
   pinged = pos.live ? { lat: pos.lat, lon: pos.lon, acc: pos.acc, t: Date.now() } : null; recentred = Date.now();
-  sel = prev ? marked.find(v => keyOf(v) === prev) || null : null;
+  if (sel !== RIDE) sel = prev ? marked.find(v => keyOf(v) === prev) || null : null;
   // something right next to you (the vehicle at your stop?): marked, not opened; a card opens only when you tap
   const here = marked.filter(v => v.kind !== "train" && v.d <= HERE_M + Math.min(pos.acc || 0, 40)).sort(byDist)[0];
   if (here) here.here = true;
@@ -1495,6 +1519,237 @@ function show(found) {
 }
 // The card first: the radar is laid out in the room the card leaves.
 function redraw(animate = false) { renderSheet(); render(animate); setHint(); }
+
+// ---- on board: which vehicle are you on? -------------------------------------
+// Moving at a speed only a vehicle keeps up, you're on something. TTC reports where each of its vehicles is every 30 s
+// (all at once, each position 2–11 s old by its own clock): yours is the one that keeps turning up where you were at that moment.
+// Then it's followed, so you hear when TTC turns it back early, puts it on another route, or it leaves its route.
+const RIDE_MPS = 4.5;            // 16 km/h, kept up for 10 s
+const TRACE_MS = 5 * 60e3, TRACE_ACC = 60; // where you've been; a fix rougher than this says nothing about it
+const LAGS = [0, 3, 6, 9, 12];   // s a reported position may be behind its time stamp
+const WITH_M = 70;               // your car's reports land this close to where you were (a car is 30 m long, GPS is off by 10–20 m)
+const SPAN_M = 120;              // …at places this far apart: it went with you, you weren't just standing next to it
+const CLEAR_M = 15;              // a runner-up this close behind could just as well be the one: two cars nose to tail
+const LEFT_M = 130;              // your car this far from where you were: you've got off
+const FEED_MS = 30e3;            // how often TTC's feed changes
+const LOOK_MS = 2.5 * 60e3;      // how long to keep looking for a match after you last moved at speed
+const LOST_MS = 4 * 60e3;        // no GPS this long (a tunnel, a pocket): no longer sure you're on it
+let trace = [];                  // [{ lat, lon, acc, t }], oldest first
+let near = new Map();            // vehicles around you: id → { v: its latest report, pts: [{ lat, lon, t }] }
+let ride = null;                 // the vehicle you're on (see rideFacts)
+let lookUntil = 0, lookT = 0, lookFrom = 0, looking = false;
+
+function whereAt(trace, t) { // where you were at t; null if not known
+  let i = trace.length; while (i && trace[i - 1].t > t) i--;
+  const a = trace[i - 1], b = trace[i];
+  if (!a || !b) { const p = a || b; return p && Math.abs(p.t - t) <= 4000 ? p : null; }
+  const f = (t - a.t) / (b.t - a.t);
+  return b.t - a.t > 20e3 ? null : { lat: lerp(a.lat, b.lat, f), lon: lerp(a.lon, b.lon, f) };
+}
+function speedOf(trace) { // m/s over the last 10 or 20 s, only for steady progress one way: GPS jumping about is not movement
+  const z = trace[trace.length - 1]; let v = 0;
+  for (const s of [10, 20]) {
+    const a = z && whereAt(trace, z.t - s * 1000), m = a && whereAt(trace, z.t - s * 500); if (!m) continue;
+    const d = meters(a, z), u = meters(a, m), w = meters(m, z);
+    if (Math.min(u, w) >= d / 5 && u + w < d * 1.4) v = Math.max(v, (d - z.acc) / s);
+  }
+  return v;
+}
+function rodeWith(trace, pts) { // how many of a vehicle's latest reports in a row were where you were, and how far off on average
+  let best = null;
+  for (const lag of LAGS) {
+    let n = 0, sum = 0; const at = [];
+    for (let i = pts.length - 1; i >= 0 && n < 5; i--) {
+      const you = whereAt(trace, pts[i].t - lag * 1000); if (!you) { if (n) break; continue; }
+      const d = meters(you, pts[i]); if (d > WITH_M) break;
+      n++; sum += d; at.push(pts[i]);
+    }
+    const cost = sum / n + 30 / n; // the closest fit, more reports counting for more
+    if (n && (!best || cost < best.cost)) best = { cost, n, m: sum / n, span: Math.max(...at.map(x => meters(x, at[0]))) };
+  }
+  return best;
+}
+const onWhich = (trace, near) => [...near].map(([id, c]) => ({ id, ...rodeWith(trace, c.pts) })) // likeliest first
+  .filter(c => c.n >= 2 && c.span >= SPAN_M).sort((a, b) => a.m - b.m);
+
+function moved(f) { // every fix, from the location watch or the app
+  const z = trace[trace.length - 1];
+  if (f.acc > TRACE_ACC || (z && f.t - z.t < 900)) return;
+  trace.push(f); while (trace[0].t < f.t - TRACE_MS) trace.shift();
+  const fast = speedOf(trace) >= RIDE_MPS;
+  if (fast || ride) { lookUntil = Date.now() + LOOK_MS; if (!NATIVE && watchId != null) watchStart(); }
+  if (fast && !lookT && !looking) { if (!ride) { lookFrom = Date.now(); near.clear(); } look(); }
+  else if (!ride && !$("#ride").hidden) drawRide(); // the speed, or giving up
+}
+// → { list, at }. While looking: the streetcar routes' vehicles, and if it's none of those after a while every bus too. (The one
+// request for all vehicles is big, and leaves out those on no trip: a streetcar on a detour, say.)
+// Once found: its route's, and it alone if it has left that route.
+const BUS_AFTER_MS = 45e3;
+async function vehiclesNow() {
+  if (!ride) {
+    const [feed, all] = await Promise.all([streetcarFeed(), Date.now() - lookFrom > BUS_AFTER_MS ? umo("command=vehicleLocations&a=ttc&t=0").catch(() => null) : null]);
+    const have = new Set(feed.list.map(v => v.id));
+    return { list: [...feed.list, ...arr(all && all.vehicle).filter(v => !have.has(v.id))], at: feed.at };
+  }
+  const list = arr((await umo(`command=vehicleLocations&a=ttc&r=${ride.route}&t=0`)).vehicle).map(v => v.routeTag ? v : { ...v, routeTag: ride.route });
+  if (!list.some(v => v.id === ride.id)) list.push(...arr((await umo(`command=vehicleLocation&a=ttc&v=${ride.id}`)).vehicle).filter(v => v.lat));
+  return { list, at: Date.now() };
+}
+async function look() {
+  clearTimeout(lookT); lookT = 0; looking = true; drawRide();
+  let next = 10e3;
+  try {
+    const { list, at } = await vehiclesNow(), me = trace[trace.length - 1], ages = [];
+    for (const v of list) {
+      const age = +v.secsSinceReport * 1000, p = { lat: +v.lat, lon: +v.lon, t: at - age }; ages.push(age);
+      let c = near.get(v.id);
+      if (!c) { if (!me || meters(p, me) > 600) continue; near.set(v.id, c = { pts: [] }); }
+      const z = c.pts[c.pts.length - 1]; c.v = { ...v, seen: p.t };
+      if (!z || p.t > z.t + 5000) { c.pts.push(p); if (c.pts.length > 12) c.pts.shift(); }
+    }
+    next = Math.min(FEED_MS, Math.max(ride ? 10e3 : 6000, FEED_MS + 2000 - (median(ages) || 0))); // just after TTC's next update
+    await decide(list);
+  } catch {}
+  looking = false;
+  if (ride && Date.now() - ride.sure > LOST_MS) ride = null;
+  if (Date.now() < lookUntil && document.visibilityState === "visible") lookT = setTimeout(look, next);
+  drawRide();
+}
+async function decide(list) {
+  const fits = onWhich(trace, near), top = fits[0], mine = ride && near.get(ride.id);
+  let id = ride && ride.id, or = null;
+  if (mine) {
+    const now = rodeWith(trace, mine.pts), z = mine.pts[mine.pts.length - 1], you = whereAt(trace, z.t - 6000);
+    if (now) ride.sure = Date.now();
+    else if (you && meters(you, z) > LEFT_M && ++ride.apart >= 2) { // two reports in a row without you
+      ride = null; id = null; lookFrom = Date.now(); if (speedOf(trace) < RIDE_MPS) lookUntil = 0;
+    }
+    if (now) ride.apart = 0;
+    if (now && top && top.id !== id && top.n >= 3 && now.m - top.m > CLEAR_M) id = top.id; // the one behind it, after all
+  }
+  if (!id && top) id = top.id;
+  if (!id) return;
+  const rival = fits.find(c => c.id !== id), own = fits.find(c => c.id === id);
+  if (rival && own && rival.n >= Math.min(own.n, 3) && rival.m - own.m < CLEAR_M) or = rival.id; // (one that has kept up with you just as long)
+  await rideFacts(id, or, list);
+}
+// What's known of the vehicle you're on. warn: what you'd want to know before it's too late, worst first.
+async function rideFacts(id, or, list) {
+  const { v, pts } = near.get(id), was = ride && ride.id === id ? ride : null, streetcar = isStreetcar(id);
+  const fleet = list.filter(x => x.routeTag === v.routeTag && isStreetcar(x.id)).map(x => ({ id: x.id, route: x.routeTag, dirTag: x.dirTag, lat: +x.lat, lon: +x.lon, heading: +x.heading }));
+  let rc = await routeConfig(v.routeTag).catch(() => null);
+  if (rc && v.dirTag && !rc.dirs.some(d => d.tag === v.dirTag) && Date.now() - (rcAt.get(v.routeTag) || 0) > RC_AGAIN_MS) rc = await routeConfig(v.routeTag, true).catch(() => rc);
+  // plan: the trip it's on; if TTC has dropped it, the one it was on, or else the usual one the way it's going (guess)
+  const here = pts[pts.length - 1], dir = rc && rc.dirs.find(d => d.tag === v.dirTag), old = was && was.route === v.routeTag && was.plan;
+  const plan = dir || old || (rc && streetcar && usualWay(rc, v.routeTag, fleet, pts)) || null;
+  const from = old && was.from && was.from.idx === (plan && plan.idx) ? was.from : plan; // the trip it was on when you got on
+  const r = { id, or, route: v.routeTag, streetcar, plan, from, trip: !!dir, guess: !dir && (!old || was.guess), since: was ? was.since : Date.now(), sure: Date.now(), apart: was ? was.apart : 0, heard: [],
+    first: was ? was.first : v.routeTag, name: rc ? rc.title.replace(/^\d+\s*/, "") : "", warn: [], ahead: null, off: 0, left: [], streets: [], last: "" };
+  if (plan) {
+    const cum = lineUp(plan.all), on = onLine(plan.all, cum, here);
+    r.at = on.at; r.left = plan.all.filter((s, i) => cum[i] > on.at + 20); r.streets = streetsOf(r.left); r.last = plan.dest || shortStop(plan.end.title);
+    r.off = alongTo(plan.all, here, 0) == null ? on.off : 0;
+    if (streetcar) {
+      r.turn = shortTurn(rc, v.routeTag, plan, fleet, here);
+      const U = usualPattern(rc, v.routeTag, plan.idx, fleet), a = U && straysAhead(U, here, fleet.filter(f => f.id !== id))[0];
+      r.ahead = a ? { ...a, t: Date.now() } : was && was.ahead && Date.now() - was.ahead.t < AHEAD_MS && was.ahead.at > onLine(U.all, lineUp(U.all), here).at ? was.ahead : null;
+    }
+  }
+  const say = await detours(v.routeTag, plan, r.off ? null : r.at).catch(() => []);
+  if (v.routeTag !== r.first) r.warn.push(["route", `Now on route ${esc(v.routeTag)}, no longer the ${esc(r.first)}`]);
+  if (r.off) {
+    const real = r.on = streetHere(rc, here) || (was && was.on) || "", its = shortStreet(plan.all[nearestIdx(plan.all, here).i].title.split(/ At /i)[0]);
+    r.warn.push(["off", real && real !== its ? `Off its route: on ${esc(real)}, not ${esc(its)}` : `Off its route: ${fmtDist(Math.round(r.off / 100) * 100)} from ${esc(its)}`]);
+  }
+  if (r.turn) r.warn.push(["turn" + r.last, `↩\uFE0E Turns back at ${esc(r.turn.at)}${r.left.length ? `, ${r.left.length} stop${r.left.length > 1 ? "s" : ""} from here` : ""}`]);
+  else if (from && plan !== from && meters(plan.end, from.end) > END_M) r.warn.push(["to" + r.last, `Now going to ${esc(r.last)}, not ${esc(from.dest || shortStop(from.end.title))}`]);
+  if (!dir && streetcar) r.warn.push(["trip", "TTC has it on no trip right now: often a detour, or going out of service"]);
+  for (const t of say) r.warn.push(["say" + t, `TTC: ${esc(t)}`]);
+  if (r.ahead && !r.off) r.warn.push(["ahead", `A car ahead is off this route near ${esc(r.ahead.by)}. Yours may go that way too`]);
+  const heard = r.warn.map(w => w[0]), news = !was || heard.some(k => !was.heard.includes(k)); // (a warning already felt isn't felt again)
+  r.heard = [...new Set([...(was ? was.heard : []), ...heard])];
+  ride = r;
+  if (news) feel({ notify: r.warn.length ? "warning" : "success" }); // felt when it's recognized, and at each new warning
+}
+// The streets it still has to run along, in order: what tells King's variations apart. ("King St West At Spadina Ave" → King)
+function streetsOf(stops) {
+  const out = [];
+  for (const s of stops) { const [st, x] = s.title.split(/ At /i), n = shortStreet(st); if (x && out[out.length - 1] !== n) out.push(n); }
+  return out;
+}
+// the street a car off its route is on: that of the nearest stop on any of the route's other patterns (its detours and replacement buses)
+function streetHere(rc, p) {
+  const s = rc.dirs.flatMap(d => d.all).filter(s => / At /i.test(s.title)), n = nearestIdx(s, p);
+  return n.m < 150 ? shortStreet(s[n.i].title.split(/ At /i)[0]) : "";
+}
+function usualWay(rc, route, fleet, pts) { // the usual trip the way a car has been going
+  const a = pts[0], b = pts[pts.length - 1]; if (meters(a, b) < SPAN_M) return null;
+  return ["0", "1"].map(i => usualPattern(rc, route, i, fleet)).filter(Boolean).map(U => {
+    const cum = lineUp(U.all), k = cum.findIndex(m => m >= onLine(U.all, cum, b).at), t = Math.max(1, k);
+    return { U, turn: angDiff(bearing(a, b), bearing(U.all[t - 1], U.all[t])) };
+  }).sort((x, y) => x.turn - y.turn).filter(x => x.turn < 75).map(x => x.U)[0] || null;
+}
+// Cars of this route further along your way that are off its track right now: the detour you're heading for.
+const AHEAD_M = 4000, AHEAD_MS = 5 * 60e3; // (said for a while after that car is back on)
+function straysAhead(U, here, fleet) {
+  const cum = lineUp(U.all), me = onLine(U.all, cum, here).at;
+  return fleet.filter(f => !inYard(f) && alongTo(U.all, f, 0) == null).map(f => ({ f, on: onLine(U.all, cum, f) })).filter(({ f, on }) => {
+    if (on.off > ASTRAY_M || on.at < me || on.at > me + AHEAD_M) return false;
+    if (f.dirTag) return String(f.dirTag).split("_")[1] === U.idx;
+    const k = Math.max(1, cum.findIndex(m => m >= on.at)); // on no trip: is it going your way?
+    return f.heading >= 0 && angDiff(f.heading, bearing(U.all[k - 1], U.all[k])) < 60;
+  }).sort((a, b) => a.on.at - b.on.at).map(({ f, on }) => ({ id: f.id, at: on.at, by: shortStop(U.all[nearestIdx(U.all, f).i].title) }));
+}
+// TTC's own detour notices name the streets. Only the app can read them (no CORS header, see TTCFeed).
+const GTFS_ALERTS = "https://bustime.ttc.ca/gtfsrt/alerts", ALERTS_MS = 2 * 60e3;
+let alertsGot = { t: 0, list: null };
+// → the notices for this route, but not those only for the other direction, or for a detour already behind you: the notice
+// names its streets, and most of the stops at those are ones you've passed. plan: the trip you're on; at: how far along it (m)
+const STREET = /\b((?:[A-Z][\w'.]*\s)+)(?:St|Ave|Rd|Blvd|Dr|Cres|Way)\b/g;
+async function detours(route, plan, at) {
+  if (!ttcFeed()) return [];
+  if (Date.now() - alertsGot.t > ALERTS_MS) alertsGot = { t: Date.now(), list: ttcFeed().postMessage(GTFS_ALERTS).then(b64 => serviceAlerts(Uint8Array.from(atob(b64), c => c.charCodeAt(0)))) };
+  const list = await Promise.race([alertsGot.list, sleep(GTFS_WAIT_MS)]) || [];
+  const mine = list.filter(a => a.routes.includes(route)).map(a => a.text.replace(/^\d+\s+[^:]{2,30}:\s*/, "")).filter(t => /detour|divert|turn(ing)? back|no service|not stopping|bypass/i.test(t));
+  const cum = plan && lineUp(plan.all), way = plan && String(plan.name).toLowerCase();
+  return [...new Set(mine)].filter(t => {
+    const ways = [...t.matchAll(/\b(north|south|east|west)bound\b/gi)].map(m => m[1].toLowerCase());
+    if (way && ways.length && !ways.includes(way)) return false;
+    const named = [...t.matchAll(STREET)].map(m => m[1].trim());
+    const where = plan ? cum.filter((m, i) => named.includes(shortStop(plan.all[i].title).split(" & ")[1])) : [];
+    return at == null || !where.length || at < median(where) + 500;
+  });
+}
+
+// The strip at the bottom that says so; a tap opens its card.
+const RIDE = { kind: "ride" };
+const rideBadge = r => `<span class="badge" style="background:${r.streetcar ? "var(--sc);color:#fff" : "#33413c;color:#cfd8d4"}">${esc((r.plan && r.plan.branch) || r.route)}</span>`;
+const rideWhat = r => r.streetcar ? "car" : ROUTES.includes(r.route) ? "replacement bus" : "bus";
+const rideCar = r => `${rideWhat(r)} ${esc(r.id)}${r.or ? ` or ${esc(r.or)}` : ""}`;
+const rideTo = r => !r.plan ? "" : r.guess ? `, ${esc(r.plan.name.toLowerCase())}bound` : ` → ${esc(r.last)}`;
+function drawRide() {
+  const el = $("#ride"), was = el.hidden, kmh = Math.round(speedOf(trace) * 3.6);
+  let html = "";
+  if (ride) {
+    const w = ride.warn[0];
+    html = `${rideBadge(ride)}<span class="rt"><b>You're on ${rideCar(ride)}${rideTo(ride)}</b>
+      <span class="${w ? "warn" : "ok"}">${w ? w[1] : ride.plan ? (ride.streetcar ? "✓ Goes all the way" : "On its route") + (ride.streets.length > 1 ? `: ${esc(ride.streets.join(" → "))}` : "") : ""}</span></span>`;
+  } else if (Date.now() < lookUntil && Date.now() - lookFrom < 90e3) html = `<span class="rt"><b>You're moving${kmh > 8 ? `, ${kmh} km/h` : ""}</b><span>Working out what you're on…</span></span>`;
+  setHTML(el, html); el.hidden = !html; el.classList.toggle("bad", !!(ride && ride.warn.length));
+  document.body.classList.toggle("riding", !!html);
+  if (sel === RIDE) { if (!ride) sel = null; redraw(); } else if (was !== el.hidden) render(false); // the radar makes room
+}
+function rideCard(r) {
+  const ok = !r.warn.length, dir = r.plan ? `${r.plan.name}bound` : "", stops = r.left.slice(0, 3).map(s => esc(shortStop(s.title)));
+  return `${cardHead(rideBadge(r), `${esc(r.name)}${dir ? ` · ${esc(dir)}` : ""}`, r.plan && !r.guess ? r.last : "")}
+    <div class="sh-id"><span class="chip ${r.streetcar ? "ok" : "warn"}">You're on</span> ${rideWhat(r)} <b>${esc(r.id)}</b>${r.or ? ` or <b>${esc(r.or)}</b> · one right behind the other` : ""}</div>
+    <div class="sh-big ${ok ? "ok" : "turn"}">${ok ? (r.plan ? (r.streetcar ? `Goes all the way to ${esc(r.last)}` : `Going to ${esc(r.last)}`) : "On no trip") : r.warn[0][1]}</div>
+    ${r.warn.slice(1).map(w => `<div class="sh-turn">${w[1]}</div>`).join("")}
+    ${r.turn ? `<div class="sh-note">Doesn't go on to ${esc(r.turn.usual || "the end of the line")}.</div>` : ""}
+    ${r.streets.length ? `<div class="dirn"><b>${r.off || !r.trip ? "Its route from here, if it gets back on it" : "Still to come"}</b><div class="ev" style="color:var(--ink)">${esc(r.streets.join(" → "))}</div>
+      ${stops.length ? `<div class="ev">Next: ${stops.join(" · ")}</div>` : ""}</div>` : ""}
+    <div class="sh-meta" style="margin-top:8px">Matched to your GPS. Kept up to date while this is open.</div>`;
+}
 
 // ---- events ---------------------------------------------------------------
 function select(v) { sel = v; wantFreq(v); redraw(); } // open a marker's card, or (null) close the one that's open
@@ -1522,6 +1777,7 @@ $("#radar").addEventListener("click", e => {
   select(v);
 });
 $("#sheet").addEventListener("click", e => { if (e.target.closest("[data-close]")) select(null); });
+$("#ride").addEventListener("click", () => { if (ride) { $("#info").hidden = true; feel({ selection: true }); select(RIDE); } });
 $("#info").addEventListener("click", e => { if (e.target.closest("[data-close]")) $("#info").hidden = true; });
 $("#infoBtn").addEventListener("click", () => {
   const info = $("#info"); info.hidden = !info.hidden;
@@ -1543,7 +1799,8 @@ $("#compassBtn").addEventListener("click", e => {
 });
 addEventListener("resize", () => render(false));
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState !== "visible") { noTaps(); return watchStop(); } // no GPS, no taps, while you're not looking
+  if (document.visibilityState !== "visible") { noTaps(); clearTimeout(lookT); lookT = 0; return watchStop(); } // no GPS, no taps, while you're not looking
+  if (ride && !looking) look();
   if (Date.now() - lastPing > 30000) ping(); else if (pinged) watchStart();
 });
 if (ORIENT && !NATIVE) listen();

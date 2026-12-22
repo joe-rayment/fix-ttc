@@ -104,4 +104,4 @@ async function tapEl(page, selector) {
   await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
 }
 
-module.exports = { chromium, serve, replay, record, phone, ready, tapEl, fixtureFile, SITE };
+module.exports = { chromium, serve, replay, loadFixtures, record, phone, ready, tapEl, fixtureFile, SITE };

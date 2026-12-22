@@ -4,7 +4,7 @@
   "description": "Sonar for the nearest real TTC streetcars and trains: website + iPhone app shell",
   "scripts": {
     "build": "node tools/build-site.js",
-    "test": "node tools/build-site.js && node --test tests/app.test.js",
+    "test": "node tools/build-site.js && node --test tests/app.test.js tests/ride.test.js",
     "record": "node tools/build-site.js && node tests/record.js",
     "serve": "node tools/build-site.js && node -e \"require('./tests/harness').serve().then(s => console.log('Serving _site at ' + s.url))\""
   },
