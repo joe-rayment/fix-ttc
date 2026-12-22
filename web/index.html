@@ -204,7 +204,8 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
     reassigns the car, often only a few stops ahead, so ping again before you commit.</p>
   <p>On board: once you've moved at vehicle speed (16 km/h) with this open, it works out which TTC vehicle you're on, usually
     within a minute, and a strip at the bottom says so: its number, where it ends, the streets still to come. Amber means it turns
-    back early, has left its route, changed route, or a car ahead has gone off the route. It keeps checking until you get off.
+    back early, has left its route, changed route, or a car ahead has gone off the route. When the route's other cars all go the same
+    way there, it's TTC's published route that's out of date, and it just says which street they run on. It keeps checking until you get off.
     Subway and LRT trains can't be recognized: TTC doesn't publish where they are.</p>
   <p>The ring round the PING button is you: 0 m. Every other ring's label is exactly how far away anything on that
     ring is, and every marker says its distance too. The picture is to scale unless the five nearest are too far
@@ -1579,7 +1580,7 @@ function moved(f) { // every fix, from the location watch or the app
   const fast = speedOf(trace) >= RIDE_MPS;
   if (fast || ride) { lookUntil = Date.now() + LOOK_MS; if (!NATIVE && watchId != null) watchStart(); }
   if (fast && !lookT && !looking) { if (!ride) { lookFrom = Date.now(); near.clear(); } look(); }
-  else if (!ride && !$("#ride").hidden) drawRide(); // the speed, or giving up
+  else if (!ride && !$("#ride").hidden) drawRide(); // giving up
 }
 // → { list, at }. While looking: the streetcar routes' vehicles, and if it's none of those after a while every bus too. (The one
 // request for all vehicles is big, and leaves out those on no trip: a streetcar on a detour, say.)
@@ -1644,7 +1645,7 @@ async function rideFacts(id, or, list) {
   const plan = dir || old || (rc && streetcar && usualWay(rc, v.routeTag, fleet, pts)) || null;
   const from = old && was.from && was.from.idx === (plan && plan.idx) ? was.from : plan; // the trip it was on when you got on
   const r = { id, or, route: v.routeTag, streetcar, plan, from, trip: !!dir, guess: !dir && (!old || was.guess), since: was ? was.since : Date.now(), sure: Date.now(), apart: was ? was.apart : 0, heard: [],
-    first: was ? was.first : v.routeTag, name: rc ? rc.title.replace(/^\d+\s*/, "") : "", warn: [], ahead: null, off: 0, left: [], streets: [], last: "" };
+    first: was ? was.first : v.routeTag, name: rc ? rc.title.replace(/^\d+\s*/, "") : "", warn: [], note: "", ahead: null, off: 0, like: 0, left: [], streets: [], last: "" };
   if (plan) {
     const cum = lineUp(plan.all), on = onLine(plan.all, cum, here);
     r.at = on.at; r.left = plan.all.filter((s, i) => cum[i] > on.at + 20); r.streets = streetsOf(r.left); r.last = plan.dest || shortStop(plan.end.title);
@@ -1655,17 +1656,29 @@ async function rideFacts(id, or, list) {
       r.ahead = a ? { ...a, t: Date.now() } : was && was.ahead && Date.now() - was.ahead.t < AHEAD_MS && was.ahead.at > onLine(U.all, lineUp(U.all), here).at ? was.ahead : null;
     }
   }
-  const say = await detours(v.routeTag, plan, r.off ? null : r.at).catch(() => []);
+  if (rc && streetcar) noteFleet(rc, v.routeTag, fleet);
+  const its = s => shortStreet(s.title.split(/ At /i)[0]);
+  r.offT = r.off ? Date.now() : was ? was.offT : 0;
   if (v.routeTag !== r.first) r.warn.push(["route", `Now on route ${esc(v.routeTag)}, no longer the ${esc(r.first)}`]);
   if (r.off) {
-    const real = r.on = streetHere(rc, here) || (was && was.on) || "", its = shortStreet(plan.all[nearestIdx(plan.all, here).i].title.split(/ At /i)[0]);
-    r.warn.push(["off", real && real !== its ? `Off its route: on ${esc(real)}, not ${esc(its)}` : `Off its route: ${fmtDist(Math.round(r.off / 100) * 100)} from ${esc(its)}`]);
+    const stop = plan.all[nearestIdx(plan.all, here).i], not = its(stop), o = othersAt(v.routeTag, here, plan, id, was && was.off ? was.at : Infinity);
+    r.on = streetHere(rc, here) || (was && was.on) || "";
+    r.like = o.on ? 0 : Math.max(o.off, was && was.off ? was.like : 0); r.at = o.from; // others doing the same, and none where TTC has them
+    const where = r.on && r.on !== not ? `on ${esc(r.on)}, not ${esc(not)}` : `${fmtDist(Math.round(r.off / 100) * 100)} from ${esc(not)}`;
+    if (r.like) r.note = `Running ${where} as TTC's route has it. ${r.like > 1 ? `So are ${r.like} other ${esc(v.routeTag)}s` : `So is another ${esc(v.routeTag)}`}`;
+    else r.warn.push(["off", `Off its route: ${where}${o.on ? `. Other ${esc(v.routeTag)}s are on it` : ""}`]);
   }
+  const say = await detours(v.routeTag, plan, r.at).catch(() => []);
   if (r.turn) r.warn.push(["turn" + r.last, `↩\uFE0E Turns back at ${esc(r.turn.at)}${r.left.length ? `, ${r.left.length} stop${r.left.length > 1 ? "s" : ""} from here` : ""}`]);
   else if (from && plan !== from && meters(plan.end, from.end) > END_M) r.warn.push(["to" + r.last, `Now going to ${esc(r.last)}, not ${esc(from.dest || shortStop(from.end.title))}`]);
-  if (!dir && streetcar) r.warn.push(["trip", "TTC has it on no trip right now: often a detour, or going out of service"]);
+  if (!dir && streetcar && !r.off && Date.now() - r.offT > OFF_TRIP_MS) r.warn.push(["trip", "TTC has it on no trip right now: often a detour, or going out of service"]);
   for (const t of say) r.warn.push(["say" + t, `TTC: ${esc(t)}`]);
-  if (r.ahead && !r.off) r.warn.push(["ahead", `A car ahead is off this route near ${esc(r.ahead.by)}. Yours may go that way too`]);
+  if (r.ahead && !r.off) {
+    const { p, stop } = r.ahead, o = othersAt(v.routeTag, p, plan, id), on = streetHere(rc, p), not = its(stop), near = esc(shortStop(stop.title).split(" & ")[1] || shortStop(stop.title));
+    const where = on && on !== not ? `on ${esc(on)}, not ${esc(not)}, near ${near}` : `off this route near ${esc(shortStop(stop.title))}`;
+    if (o.off >= 2 && !o.on) r.note = `${esc(v.routeTag)}s are running ${where}. Expect yours to as well`;
+    else r.warn.push(["ahead", `A car ahead is ${where}. Yours may go that way too`]);
+  }
   const heard = r.warn.map(w => w[0]), news = !was || heard.some(k => !was.heard.includes(k)); // (a warning already felt isn't felt again)
   r.heard = [...new Set([...(was ? was.heard : []), ...heard])];
   ride = r;
@@ -1690,7 +1703,32 @@ function usualWay(rc, route, fleet, pts) { // the usual trip the way a car has b
   }).sort((x, y) => x.turn - y.turn).filter(x => x.turn < 75).map(x => x.U)[0] || null;
 }
 // Cars of this route further along your way that are off its track right now: the detour you're heading for.
+const OFF_TRIP_MS = 6 * 60e3; // TTC drops the trip of a car off its route, and takes minutes to give it back after
 const AHEAD_M = 4000, AHEAD_MS = 5 * 60e3; // (said for a while after that car is back on)
+// TTC's published route can be plain wrong for a stretch: on 22 Dec 2026 it had the 504 on Queen from Spadina to Shaw while all 14
+// cars that passed in an hour ran on King (each losing its trip). So a car off its route is judged by what the route's other cars do there.
+const SEEN_MS = 45 * 60e3, STRAYS_M = 1200, STRAYS_MS = 2 * 24 * 3600e3; // cars seen off the route are remembered between visits, for two days
+const seenOn = new Map();        // route → [{ id, t, lat, lon, off }]
+function noteFleet(rc, route, fleet) {
+  const usual = ["0", "1"].map(i => usualPattern(rc, route, i, fleet)).filter(Boolean), kept = disk.get("strays") || {}, now = Date.now();
+  const old = seenOn.get(route) || (kept[route] || []).map(([id, t, lat, lon]) => ({ id, t, lat, lon, off: true }));
+  const log = old.filter(e => e.t > now - (e.off ? STRAYS_MS : SEEN_MS));
+  for (const f of fleet) if (!inYard(f)) {
+    const e = { id: f.id, t: now, lat: f.lat, lon: f.lon, off: usual.every(U => alongTo(U.all, f, 0) == null) };
+    if (!log.some(o => o.id === e.id && o.off === e.off && now - o.t < SEEN_MS && meters(o, e) < 150)) log.push(e);
+  }
+  seenOn.set(route, log);
+  disk.set("strays", { ...kept, [route]: log.filter(e => e.off).slice(-60).map(e => [e.id, e.t, e.lat, e.lon]) });
+}
+// Of the route's other cars seen around there: how many were off TTC's route like the one at p, and how many on the stretch it has left.
+// That runs from where cars leave the route (from: the first of the places on it nearest a stray; left: where the one at p was seen to
+// leave it) to the place on it nearest p. A car that strayed there itself and has come back onto the route doesn't count as on it.
+function othersAt(route, p, plan, id, left = Infinity) {
+  const cum = lineUp(plan.all), on = e => onLine(plan.all, cum, e), to = on(p).at, log = (seenOn.get(route) || []).filter(e => e.id !== id);
+  const strays = log.filter(e => e.off && meters(e, p) < STRAYS_M), off = new Set(strays.map(e => e.id)), from = Math.min(to, left, ...strays.map(e => on(e).at));
+  const kept = log.filter(e => { const o = on(e); return !e.off && !off.has(e.id) && o.off < OFF_M && o.at > from + 100 && o.at < to - 150; });
+  return { from, off: off.size, on: new Set(kept.map(e => e.id)).size };
+}
 function straysAhead(U, here, fleet) {
   const cum = lineUp(U.all), me = onLine(U.all, cum, here).at;
   return fleet.filter(f => !inYard(f) && alongTo(U.all, f, 0) == null).map(f => ({ f, on: onLine(U.all, cum, f) })).filter(({ f, on }) => {
@@ -1698,19 +1736,20 @@ function straysAhead(U, here, fleet) {
     if (f.dirTag) return String(f.dirTag).split("_")[1] === U.idx;
     const k = Math.max(1, cum.findIndex(m => m >= on.at)); // on no trip: is it going your way?
     return f.heading >= 0 && angDiff(f.heading, bearing(U.all[k - 1], U.all[k])) < 60;
-  }).sort((a, b) => a.on.at - b.on.at).map(({ f, on }) => ({ id: f.id, at: on.at, by: shortStop(U.all[nearestIdx(U.all, f).i].title) }));
+  }).sort((a, b) => a.on.at - b.on.at).map(({ f, on }) => ({ id: f.id, at: on.at, p: { lat: f.lat, lon: f.lon }, stop: U.all[nearestIdx(U.all, f).i] }));
 }
 // TTC's own detour notices name the streets. Only the app can read them (no CORS header, see TTCFeed).
 const GTFS_ALERTS = "https://bustime.ttc.ca/gtfsrt/alerts", ALERTS_MS = 2 * 60e3;
 let alertsGot = { t: 0, list: null };
-// → the notices for this route, but not those only for the other direction, or for a detour already behind you: the notice
-// names its streets, and most of the stops at those are ones you've passed. plan: the trip you're on; at: how far along it (m)
+// → the notices for this route (not a subway station's, which list the routes that stop there), but
+// not those only for the other direction, or for a detour already behind you: the notice names its streets, and most of the stops at
+// those are ones you've passed. plan: the trip you're on; at: how far along it (m), or where it left it
 const STREET = /\b((?:[A-Z][\w'.]*\s)+)(?:St|Ave|Rd|Blvd|Dr|Cres|Way)\b/g;
 async function detours(route, plan, at) {
   if (!ttcFeed()) return [];
   if (Date.now() - alertsGot.t > ALERTS_MS) alertsGot = { t: Date.now(), list: ttcFeed().postMessage(GTFS_ALERTS).then(b64 => serviceAlerts(Uint8Array.from(atob(b64), c => c.charCodeAt(0)))) };
   const list = await Promise.race([alertsGot.list, sleep(GTFS_WAIT_MS)]) || [];
-  const mine = list.filter(a => a.routes.includes(route)).map(a => a.text.replace(/^\d+\s+[^:]{2,30}:\s*/, "")).filter(t => /detour|divert|turn(ing)? back|no service|not stopping|bypass/i.test(t));
+  const mine = list.filter(a => a.routes.includes(route) && !/^Line \d/.test(a.text)).map(a => a.text.replace(/^\d+\s+[^:]{2,30}:\s*/, "")).filter(t => /detour|divert|turn(ing)? back|no service|not stopping|bypass/i.test(t));
   const cum = plan && lineUp(plan.all), way = plan && String(plan.name).toLowerCase();
   return [...new Set(mine)].filter(t => {
     const ways = [...t.matchAll(/\b(north|south|east|west)bound\b/gi)].map(m => m[1].toLowerCase());
@@ -1728,13 +1767,13 @@ const rideWhat = r => r.streetcar ? "car" : ROUTES.includes(r.route) ? "replacem
 const rideCar = r => `${rideWhat(r)} ${esc(r.id)}${r.or ? ` or ${esc(r.or)}` : ""}`;
 const rideTo = r => !r.plan ? "" : r.guess ? `, ${esc(r.plan.name.toLowerCase())}bound` : ` → ${esc(r.last)}`;
 function drawRide() {
-  const el = $("#ride"), was = el.hidden, kmh = Math.round(speedOf(trace) * 3.6);
+  const el = $("#ride"), was = el.hidden;
   let html = "";
   if (ride) {
     const w = ride.warn[0];
     html = `${rideBadge(ride)}<span class="rt"><b>You're on ${rideCar(ride)}${rideTo(ride)}</b>
-      <span class="${w ? "warn" : "ok"}">${w ? w[1] : ride.plan ? (ride.streetcar ? "✓ Goes all the way" : "On its route") + (ride.streets.length > 1 ? `: ${esc(ride.streets.join(" → "))}` : "") : ""}</span></span>`;
-  } else if (Date.now() < lookUntil && Date.now() - lookFrom < 90e3) html = `<span class="rt"><b>You're moving${kmh > 8 ? `, ${kmh} km/h` : ""}</b><span>Working out what you're on…</span></span>`;
+      <span class="${w ? "warn" : "ok"}">${w ? w[1] : ride.note ? ride.note : ride.plan ? (ride.streetcar ? "✓ Goes all the way" : "On its route") + (ride.streets.length > 1 ? `: ${esc(ride.streets.join(" → "))}` : "") : ""}</span></span>`;
+  } else if (Date.now() < lookUntil && Date.now() - lookFrom < 90e3) html = `<span class="rt"><b>You're on the move</b><span>Working out what you're on…</span></span>`;
   setHTML(el, html); el.hidden = !html; el.classList.toggle("bad", !!(ride && ride.warn.length));
   document.body.classList.toggle("riding", !!html);
   if (sel === RIDE) { if (!ride) sel = null; redraw(); } else if (was !== el.hidden) render(false); // the radar makes room
@@ -1744,9 +1783,9 @@ function rideCard(r) {
   return `${cardHead(rideBadge(r), `${esc(r.name)}${dir ? ` · ${esc(dir)}` : ""}`, r.plan && !r.guess ? r.last : "")}
     <div class="sh-id"><span class="chip ${r.streetcar ? "ok" : "warn"}">You're on</span> ${rideWhat(r)} <b>${esc(r.id)}</b>${r.or ? ` or <b>${esc(r.or)}</b> · one right behind the other` : ""}</div>
     <div class="sh-big ${ok ? "ok" : "turn"}">${ok ? (r.plan ? (r.streetcar ? `Goes all the way to ${esc(r.last)}` : `Going to ${esc(r.last)}`) : "On no trip") : r.warn[0][1]}</div>
-    ${r.warn.slice(1).map(w => `<div class="sh-turn">${w[1]}</div>`).join("")}
+    ${r.warn.slice(1).map(w => `<div class="sh-turn">${w[1]}</div>`).join("")}${r.note ? `<div class="sh-note" style="color:var(--ink)">${r.note}.</div>` : ""}
     ${r.turn ? `<div class="sh-note">Doesn't go on to ${esc(r.turn.usual || "the end of the line")}.</div>` : ""}
-    ${r.streets.length ? `<div class="dirn"><b>${r.off || !r.trip ? "Its route from here, if it gets back on it" : "Still to come"}</b><div class="ev" style="color:var(--ink)">${esc(r.streets.join(" → "))}</div>
+    ${r.streets.length ? `<div class="dirn"><b>${r.off || !r.trip || r.note ? "TTC's route from here" : "Still to come"}</b><div class="ev" style="color:var(--ink)">${esc(r.streets.join(" → "))}</div>
       ${stops.length ? `<div class="ev">Next: ${stops.join(" · ")}</div>` : ""}</div>` : ""}
     <div class="sh-meta" style="margin-top:8px">Matched to your GPS. Kept up to date while this is open.</div>`;
 }
