@@ -817,17 +817,6 @@ const TURN_MIN = 6;    // …and turning round at the end of the line; trains, T
 const TRAIN_TURN_MIN = 4, ASK_MIN = 4; // ask a platform about every 4 min of line: each lists its next three trains
 const freqs = new Map(); // what's been worked out (or is being): key → { t, agos: null while working · false if it can't be told · [minutes ago] }
 const freqKey = v => v.kind === "train" ? `${v.line}|${v.stop.code}` : `${v.route}|${v.stop.on.idx}|${v.stop.tag}`;
-const median = a => { const s = [...a].sort((x, y) => x - y), n = s.length; return (s[(n - 1) >> 1] + s[n >> 1]) / 2; };
-function lineUp(all) { let m = 0; return all.map((s, i) => m += i ? meters(all[i - 1], s) : 0); } // metres from its start to each stop
-function onLine(all, cum, p) { // how far along a line of stops p is, and how far off it
-  let best = { off: Infinity, at: 0 };
-  for (let i = 0; i + 1 < all.length; i++) {
-    const [bx, by] = offsetM(all[i], all[i + 1]), [px, py] = offsetM(all[i], p), L2 = bx * bx + by * by;
-    const f = L2 ? Math.min(1, Math.max(0, (px * bx + py * by) / L2)) : 0, off = Math.hypot(px - f * bx, py - f * by);
-    if (off < best.off) best = { off, at: lerp(cum[i], cum[i + 1], f) };
-  }
-  return best;
-}
 // The way round from the stop: 0, on to the end of the line; 1, all the way back; 2, round to the stop again. As places
 // along it (nodes) to ask predictions at. F, R: the usual trip in the stop's direction, and in the other.
 function roundTrip(F, R, stop) {
