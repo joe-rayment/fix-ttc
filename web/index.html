@@ -136,6 +136,13 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 .dirn .ev{margin-top:7px;padding-left:1.35em;text-indent:-1.35em;font-size:13.5px;line-height:1.35;color:var(--muted)}
 .dirn .ev.ok{color:var(--sonar)}
 .dirn .ev.warn{color:var(--warn);font-weight:600}
+.freq{margin-top:9px;padding-top:8px;border-top:1px solid #38e39a2e;font-size:14px;line-height:1.35;color:var(--muted)}
+.freq b{color:var(--ink);font-weight:600}
+.freq>span{display:block;white-space:nowrap}
+.freq .bar{position:relative;height:12px;margin:6px 1px 0;border-bottom:1px solid #38e39a55}
+.freq .bar i{position:absolute;bottom:0;width:3px;height:11px;margin-left:-1.5px;border-radius:2px 2px 0 0;background:var(--sonar)}
+.freq .ends{display:flex;justify-content:space-between;font-size:11.5px;line-height:1.3}
+@media (max-width:350px){.freq{margin-top:6px;padding-top:5px;font-size:13px}.freq .bar,.freq .ends{display:none}} /* room for the radar comes first */
 .dirn .arw{fill:var(--sonar)}
 .dirn .chk{fill:none;stroke:var(--sonar);stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
 .dirn .txt{flex:1;min-width:0}
@@ -179,6 +186,9 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
     being within 12 m of the pole. An amber ✕ is a pole nearby that this
     trip doesn't use (replacement buses, another branch, a diversion). “TTC expects this car at this stop” means
     its own arrivals list for that pole has this car on it; a warning means it doesn't, or that a car is off the route.</p>
+  <p>“Last hour here” is how often this line has really come to that stop your way, so you know if missing one matters.
+    It isn't the timetable: every car (or train) that passed is somewhere further along now, so where they all are says
+    how long ago each one came by (~). Replacement buses don't count. Each green mark is one; a bare stretch was a wait.</p>
   <p>A dashed amber ring and ↩&#xFE0E; mark a short turn: TTC has put that car on a trip that ends partway along the route.
     If it turns back before your stop it's drawn hollow. Short turns ordered on the spot show up as soon as dispatch
     reassigns the car, often only a few stops ahead, so ping again before you commit.</p>
@@ -676,7 +686,7 @@ async function describeStreetcars(pos, list, fleet = list) {
     const k = P.all.indexOf(stop), from = apart(P.all, k, -1), to = apart(P.all, k, 1);
     const stray = astray(c.route).filter(f => String(f.dirTag).split("_")[1] === P.idx && meters(f, stop) <= ASTRAY_M)
       .sort((a, b) => meters(a, stop) - meters(b, stop))[0];
-    c.stop = { ...stop, ...yours, others: otherStops(rc, c.route, P, stop, pos, fleet),
+    c.stop = { ...stop, ...yours, on: P, others: otherStops(rc, c.route, P, stop, pos, fleet),
       arrive: from ? bearing(from, stop) : to ? bearing(stop, to) : null, leave: to ? bearing(stop, to) : from ? bearing(from, stop) : null, // which way cars are heading as they reach it and go on
       track: P.all.slice(Math.max(0, k - 3), k + 4).map(s => [s.lat, s.lon]), stray: stray && { id: stray.id, m: meters(stray, stop) } };
     c.toStop = alongTo(stops, c, yours.i);
@@ -717,17 +727,16 @@ async function streetcarEtas(list) {
 const LINES = Object.entries(window.RAIL_LINES).map(([line, L]) => ({ line, color: L.color, text: L.text,
   dirs: L.dirs.map(seq => { let t = 0; return seq.map(([code, name, lat, lon, mins]) => ({ code, name, lat, lon, t: t += mins })); }) }));
 const ntas = code => once(NTAS + code, () => getJSON(NTAS + code));
-async function trainsOn(pos, L, seq) { // one line, one direction; null if TTC couldn't be asked
-  const k0 = nearestIdx(seq, pos).i, yours = seq[k0], asks = [k0 - 1, k0, k0 + 1].filter(k => k >= 0 && k < seq.length).map(k => seq[k]);
-  const res = await Promise.all(asks.map(at => ntas(at.code).catch(() => null)));
-  if (res.every(r => r === null)) return null;
+// the trains those platforms list, as time-coordinates along the line: { tp }, in order. from: the first that counts (under 0: still waiting to leave the first station)
+async function trainTimes(asks, get, from = 0) {
+  const res = await Promise.all(asks.map(at => get(at).catch(() => null)));
   let dirText = ""; const seen = [];
   res.forEach((r, i) => {
     for (const e of arr(r).filter(e => e && String(e.stopCode) === String(asks[i].code))) {
       dirText = dirText || e.directionText || "";
       for (const m of String(e.nextTrains || "").split(",").map(s => s.trim()).filter(s => s !== "" && !isNaN(s)).map(Number)) {
         const tp = asks[i].t - m;
-        if (tp >= -0.5) seen.push({ tp: Math.max(0, tp), m });
+        if (tp >= from - 0.5) seen.push({ tp: Math.max(from, tp), m });
       }
     }
   });
@@ -737,6 +746,11 @@ async function trainsOn(pos, L, seq) { // one line, one direction; null if TTC c
     const prev = found[found.length - 1];
     if (prev && o.tp - prev.tp < 1.0) { if (o.m < prev.m) found[found.length - 1] = o; } else found.push(o);
   }
+  return { seen: found, dirText, ok: res.some(r => r !== null) };
+}
+async function trainsOn(pos, L, seq) { // one line, one direction; null if TTC couldn't be asked
+  const k0 = nearestIdx(seq, pos).i, yours = seq[k0], asks = [k0 - 1, k0, k0 + 1].filter(k => k >= 0 && k < seq.length).map(k => seq[k]);
+  const { seen: found, dirText, ok } = await trainTimes(asks, s => ntas(s.code)); if (!ok) return null;
   const dm = dirText.match(/^(\w+bound)\s+to\s+(.+?)(\s+via\s+.+)?$/i);
   return found.map(o => {
     let j = 1; while (j < seq.length - 1 && seq[j].t < o.tp) j++;
@@ -747,7 +761,7 @@ async function trainsOn(pos, L, seq) { // one line, one direction; null if TTC c
       kind: "train", line: L.line, ...p, d: meters(pos, p), heading: bearing(a, b),
       routeName: `Line ${L.line}`, dirName: dm ? dm[1] : "", dest: dm ? dm[2] : seq[seq.length - 1].name,
       approaching: toYou > -0.3, eta: toYou > -0.3 ? Math.max(0, Math.round(toYou)) : null,
-      stop: { title: yours.name, lat: yours.lat, lon: yours.lon, platform: dm ? dm[1].toLowerCase() : "" }, toStop: alongTo(seq, p, k0), color: L.color, text: L.text,
+      stop: { title: yours.name, lat: yours.lat, lon: yours.lon, platform: dm ? dm[1].toLowerCase() : "", code: yours.code, on: { L, seq } }, toStop: alongTo(seq, p, k0), color: L.color, text: L.text,
     };
   });
 }
@@ -755,6 +769,122 @@ async function trains(pos, lines) {
   const got = await Promise.all(lines.flatMap(L => L.dirs.map(seq => trainsOn(pos, L, seq))));
   if (got.length && got.every(g => g === null)) throw new Error("train feed unreachable");
   return got.flat().filter(Boolean);
+}
+
+// ---- how often: what has come to that stop in the last hour ------------------
+// TTC publishes where every car is now, not where it was. But a car that passed the stop is now somewhere beyond it,
+// so where each one is says how long ago it passed: the time a car takes from the stop to there. For streetcars that
+// time is TTC's live predictions' (a car due at one stop at 3:04 and at a later one at 3:10 takes 6 min between them),
+// round the end of the line and back, layover included. No timetable: only cars really out there count, never buses.
+const HOUR = 60, FREQ_KEEP_MS = 60e3;
+const LEG_M = 600;     // ask for predictions at stops about this far apart
+const M_PER_MIN = 190; // a streetcar's usual progress, stops included: where TTC predicts nothing
+const TURN_MIN = 6;    // …and turning round at the end of the line; trains, TRAIN_TURN_MIN
+const TRAIN_TURN_MIN = 4, ASK_MIN = 4; // ask a platform about every 4 min of line: each lists its next three trains
+const freqs = new Map(); // what's been worked out (or is being): key → { t, agos: null while working · false if it can't be told · [minutes ago] }
+const freqKey = v => v.kind === "train" ? `${v.line}|${v.stop.code}` : `${v.route}|${v.stop.on.idx}|${v.stop.tag}`;
+const median = a => { const s = [...a].sort((x, y) => x - y), n = s.length; return (s[(n - 1) >> 1] + s[n >> 1]) / 2; };
+function lineUp(all) { let m = 0; return all.map((s, i) => m += i ? meters(all[i - 1], s) : 0); } // metres from its start to each stop
+function onLine(all, cum, p) { // how far along a line of stops p is, and how far off it
+  let best = { off: Infinity, at: 0 };
+  for (let i = 0; i + 1 < all.length; i++) {
+    const [bx, by] = offsetM(all[i], all[i + 1]), [px, py] = offsetM(all[i], p), L2 = bx * bx + by * by;
+    const f = L2 ? Math.min(1, Math.max(0, (px * bx + py * by) / L2)) : 0, off = Math.hypot(px - f * bx, py - f * by);
+    if (off < best.off) best = { off, at: lerp(cum[i], cum[i + 1], f) };
+  }
+  return best;
+}
+// The way round from the stop: 0, on to the end of the line; 1, all the way back; 2, round to the stop again. As places
+// along it (nodes) to ask predictions at. F, R: the usual trip in the stop's direction, and in the other.
+function roundTrip(F, R, stop) {
+  const legs = [F, R].map(d => ({ all: d.all, cum: lineUp(d.all) })), k = F.all.findIndex(s => s.tag === stop.tag), nodes = [];
+  const add = (part, { all, cum }, from, to) => {
+    for (let i = from, at = -Infinity; i <= to; i++) if (i === from || i === to || cum[i] - at >= LEG_M) nodes.push({ part, tag: all[i].tag, m: at = cum[i] });
+  };
+  add(0, legs[0], k, F.all.length - 1); add(1, legs[1], 0, R.all.length - 1); add(2, legs[0], 0, k);
+  return { F, R, legs, nodes, m: legs[0].cum[k] };
+}
+// Puts minutes on it: between neighbouring nodes, the median over the cars TTC predicts at both. dues: [{ tag, id, t (ms) }]
+function timeTrip(trip, dues) {
+  const at = new Map(); // stop tag → car → when it's due there
+  for (const { tag, id, t } of dues) { const m = at.get(tag) || at.set(tag, new Map()).get(tag); m.has(id) ? m.get(id).push(t) : m.set(id, [t]); }
+  let t = 0, a = null;
+  for (const b of trip.nodes) {
+    if (a) {
+      const turn = a.part !== b.part, guess = turn ? TURN_MIN : (b.m - a.m) / M_PER_MIN, took = [];
+      for (const [id, ts] of at.get(a.tag) || []) {
+        const from = Math.min(...ts), to = Math.min(...((at.get(b.tag) || new Map()).get(id) || []).filter(x => x >= from));
+        const mins = (to - from) / 60e3; if (mins <= (turn ? 30 : guess * 4 + 3)) took.push(mins); // (longer: it's due there on its next time round)
+      }
+      t += took.length ? median(took) : guess;
+    }
+    b.t = t; a = b;
+  }
+  trip.t = t;
+}
+function minutesTo(trip, part, m) { // from the stop to m metres along that part of the way round
+  const N = trip.nodes.filter(n => n.part === part), i = Math.max(1, N.findIndex(n => n.m >= m)), a = N[i - 1], b = N[i];
+  return !b ? a.t : lerp(a.t, b.t, b.m > a.m ? Math.min(1, Math.max(0, (m - a.m) / (b.m - a.m))) : 0);
+}
+// → minutes ago each car on the route passed the stop, in the last hour. rc: the route's trip patterns
+const ON_LINE_M = 600, EARLY_M = 300; // a car further off the line can't be placed · a trip starting further along than this started partway
+function passedAgo(trip, rc, cars) {
+  const [there, back] = trip.legs, agos = [];
+  for (const c of cars) {
+    const d = rc.dirs.find(d => d.tag === c.dirTag); if (!d || d.bus) continue;
+    const same = d.idx === trip.F.idx, leg = same ? there : back, at = onLine(leg.all, leg.cum, c); if (at.off > ON_LINE_M) continue;
+    const start = onLine(leg.all, leg.cum, d.all[0]).at, part = same ? (at.at >= trip.m ? 0 : 2) : 1;
+    let ago = minutesTo(trip, part, at.at);
+    if (part === 0 && start > trip.m + 50) continue; // its trip began beyond the stop
+    if (part === 1 && start > EARLY_M) { // it turned back before the end of the line: where?
+      const turned = onLine(there.all, there.cum, d.all[0]);
+      if (turned.off <= ON_LINE_M) {
+        if (turned.at < trip.m) continue; // before it ever reached the stop
+        ago += minutesTo(trip, 0, turned.at) + TURN_MIN - minutesTo(trip, 1, start);
+      }
+    }
+    for (; ago <= HOUR; ago += trip.t) agos.push(ago); // (a short line's cars come round more than once an hour)
+  }
+  return agos.sort((a, b) => a - b);
+}
+async function streetcarPasses({ route, stop }) {
+  const rc = await routeConfig(route), at = Date.now(), list = arr((await umo(`command=vehicleLocations&a=ttc&r=${route}&t=0`)).vehicle);
+  const { cars } = await streetcars(stop, { at, list }), usual = idx => usualPattern(rc, route, idx, cars), P = usual(stop.on.idx);
+  const trip = roundTrip(P.all.some(s => s.tag === stop.tag) ? P : stop.on, usual(stop.on.idx === "0" ? "1" : "0"), stop);
+  const tags = [...new Set(trip.nodes.map(n => n.tag))].sort();
+  const preds = arr((await umo("command=predictionsForMultiStops&a=ttc&" + tags.map(t => `stops=${route}|${t}`).join("&"))).predictions);
+  timeTrip(trip, preds.flatMap(p => arr(p.direction).flatMap(d => arr(d.prediction)).map(x => ({ tag: p.stopTag, id: x.vehicle, t: +x.epochTime }))));
+  return passedAgo(trip, rc, cars);
+}
+async function trainPasses({ stop: { code, on: { L, seq } } }) {
+  const me = seq.find(s => s.code === code), end = seq[seq.length - 1].t - me.t, back = L.dirs.find(d => d !== seq), left = HOUR - end - TRAIN_TURN_MIN;
+  const between = async (seq, from, to) => { // trains now that many minutes along the line
+    let at = -Infinity; const asks = seq.filter((s, i) => s.t >= from && s.t <= to + 2 * ASK_MIN && (s.t - at >= ASK_MIN || i === seq.length - 1) && ((at = s.t), true));
+    const { seen, ok } = await trainTimes(asks, s => getJSON(NTAS + s.code), Math.min(0, from)); if (asks.length && !ok) throw new Error("train feed unreachable");
+    return seen.map(o => o.tp).filter(t => t > from && t <= to);
+  };
+  const [on, round] = await Promise.all([between(seq, me.t, me.t + HOUR), left > -TRAIN_TURN_MIN && back ? between(back, -TRAIN_TURN_MIN, left) : []]); // (those waiting at the end of the line to come back passed too)
+  return [...on.map(t => t - me.t), ...round.map(t => end + TRAIN_TURN_MIN + t)].sort((a, b) => a - b);
+}
+function wantFreq(v) { // works it out for an open card's stop, unless that was just done
+  if (!v || !v.stop || !v.stop.on || v.kind === "bus") return;
+  const key = freqKey(v), had = freqs.get(key); if (had && Date.now() - had.t < FREQ_KEEP_MS) return;
+  const f = { t: Date.now(), agos: had && had.agos || null }; freqs.set(key, f);
+  (v.kind === "train" ? trainPasses(v) : streetcarPasses(v)).then(agos => { f.agos = agos; }, () => { f.agos = false; f.t = 0; })
+    .then(() => { if (sel && sel.stop && sel.stop.on && sel.kind !== "bus" && freqKey(sel) === key) redraw(); });
+}
+function freqHTML(v) {
+  if (v.kind === "bus" || !v.stop.on) return "";
+  const { agos = null } = freqs.get(freqKey(v)) || {}, what = v.kind === "train" ? "train" : "streetcar";
+  let txt = "working it out…", more = "";
+  if (agos === false) { txt = "couldn't work it out"; more = "Tap the dot to try again."; }
+  else if (agos && !agos.length) { txt = `no ${what}s`; more = "None of those running now has passed it."; }
+  else if (agos) {
+    const n = agos.length, gap = Math.max(...agos.map((a, i) => a - (i ? agos[i - 1] : 0)), HOUR - agos[n - 1]); // (the wait still going on counts, and the one the hour opens in)
+    txt = `~${n} ${what}${n > 1 ? "s" : ""}`; more = `${n > 1 ? `one every ~${Math.round(HOUR / n)} min · ` : ""}longest gap ~${Math.round(gap)} min`;
+  }
+  return `<div class="freq"><b>Last hour here:</b> ${txt} <span>${more}&nbsp;</span>
+    <div class="bar">${(agos || []).map(a => `<i style="left:${(100 - a / HOUR * 100).toFixed(1)}%"></i>`).join("")}</div><div class="ends"><span>1 h ago</span><span>now</span></div></div>`;
 }
 
 // ---- a ping's findings ------------------------------------------------------
@@ -1235,7 +1365,7 @@ function stopHTML(v) {
       <span><i>${rail ? "Train" : v.kind === "bus" ? "Bus" : "Streetcar"}:</i> ${its}</span>
       <span class="you"><i>You:</i> <u>${you}</u>${here || near ? "" : // (a stop near enough to be sketched needs no route to it)
         ` <a href="https://maps.apple.com/?daddr=${stop.lat},${stop.lon}&dirflg=w" target="_blank" rel="noopener">Maps ↗</a>`}</span></div></div>
-    ${ev.map(([c, t]) => `<div class="ev ${c}">${t}</div>`).join("")}</div>`;
+    ${ev.map(([c, t]) => `<div class="ev ${c}">${t}</div>`).join("")}${freqHTML(v)}</div>`;
 }
 const REL = ["ahead", "ahead-right", "to your right", "behind-right", "behind you", "behind-left", "to your left", "ahead-left"];
 function updateDirections() { // the arrow and the sketch point where the radar shows the stop: relative to your phone, or north-up
@@ -1357,6 +1487,7 @@ function show(found) {
   const here = marked.filter(v => v.kind !== "train" && v.d <= HERE_M + Math.min(pos.acc || 0, 40)).sort(byDist)[0];
   if (here) here.here = true;
   document.body.classList.remove("scanning");
+  wantFreq(sel);
   redraw(true);
   feelReveal(view.items);
   sweepEnd(reveal ? SWEEP_MS + 40 : 0);
@@ -1366,20 +1497,21 @@ function show(found) {
 function redraw(animate = false) { renderSheet(); render(animate); setHint(); }
 
 // ---- events ---------------------------------------------------------------
-function select(v) { sel = v; redraw(); } // open a marker's card, or (null) close the one that's open
+function select(v) { sel = v; wantFreq(v); redraw(); } // open a marker's card, or (null) close the one that's open
 $("#ping").addEventListener("click", e => { e.stopPropagation(); if (!busy) feel({ impact: "medium", intensity: 0.8 }); ping(); });
 // A tap goes to the marker whose dot is nearest your finger, worked out from where the dots are drawn. Each
 // marker's touch area (a circle round its dot, and its label) overlaps its neighbours' dots when the radar is
 // crowded, as it is with a card open, and the one drawn on top (the nearest vehicle) would otherwise take the tap.
 const REACH = 28; // px from a dot's centre that still counts as tapping it
+const PILE = 4;   // dots this close together can't be told apart by a finger
 function tappedOn(e) {
   if (!last || !view) return null;
   const svg = $("#radar"), ctm = svg.getScreenCTM();
   if (e.detail && ctm) { // (a click with no pointer behind it, from the keyboard or a screen reader, goes to its target)
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(ctm.inverse());
-    let best = null, bd = REACH;
-    for (const it of view.items) { const d = Math.hypot(it.x - p.x, it.y - p.y); if (d < bd) { bd = d; best = it.v; } }
-    if (best) return best;
+    const near = view.items.map(it => ({ v: it.v, d: Math.hypot(it.x - p.x, it.y - p.y) })).filter(n => n.d < REACH).sort((a, b) => a.d - b.d);
+    const pile = near.filter(n => n.d < near[0].d + PILE).map(n => n.v); // dots on top of each other (two cars side by side): tapping again goes to the next
+    if (pile.length) return pile[(pile.indexOf(sel) + 1) % pile.length];
   }
   const g = e.target.closest(".blip[data-i],.blip[data-b]"); // no dot that near: a label is a tap on its vehicle
   return g ? (g.dataset.b != null ? last.close[+g.dataset.b] : last.top[+g.dataset.i]) : null;

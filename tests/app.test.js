@@ -606,7 +606,8 @@ const openId = page => page.evaluate(() => sel && sel.id);
 test("with a card open, tapping another dot opens its card instead, even where the nearer vehicle's touch area covers it", async () => {
   // two streetcars a few metres from you, their dots side by side on the 0 m ring
   const me = scenarios["king-spadina"], at = (m, deg) => ({ lat: String(me.lat + m * Math.cos(deg * Math.PI / 180) / 111132), lon: String(me.lon + m * Math.sin(deg * Math.PI / 180) / 80500) });
-  const t = await open("king-spadina", { device: "iPhone SE", edit: addCars("504", { id: "4696", dirTag: "504_0_504Acon", heading: "74", ...at(3, 0) }, { id: "4697", dirTag: "504_0_504Acon", heading: "74", ...at(6, 25) }) }), p = t.page;
+  const edit = addCars("504", { id: "4696", dirTag: "504_0_504Acon", heading: "74", ...at(3, 0) }, { id: "4697", dirTag: "504_0_504Acon", heading: "74", ...at(6, 25) });
+  let t = await open("king-spadina", { edit }), p = t.page;
   const tap = async (id, off = [0, 0]) => { const q = await dotAt(p, id); await p.touchscreen.tap(q.x + off[0], q.y + off[1]); await p.waitForTimeout(250); };
   await tap("4696");
   assert.equal(await openId(p), "4696");
@@ -639,6 +640,13 @@ test("with a card open, tapping another dot opens its card instead, even where t
   assert.ok(empty, "there's empty radar above the card");
   await p.touchscreen.tap(empty.x, empty.y); await p.waitForTimeout(250);
   assert.equal(await openId(p), null); assert.equal(await sheetText(p), "");
+  assert.deepEqual(t.errors, []); await t.ctx.close();
+
+  // the smallest phone: the open card leaves so little room that the two dots are on the same spot. Tapping it again goes to the other one.
+  t = await open("king-spadina", { device: "iPhone SE", edit }); p = t.page;
+  await tap("4696"); assert.equal(await openId(p), "4696");
+  const [x, y] = [await dotAt(p, "4696"), await dotAt(p, "4697")]; assert.ok(Math.hypot(x.x - y.x, x.y - y.y) < 4, "on the same spot");
+  await tap("4696"); assert.equal(await openId(p), "4697");
   assert.deepEqual(t.errors, []); await t.ctx.close();
 });
 
@@ -1186,6 +1194,95 @@ test("a car that comes with no route number in the feed is drawn under the route
   assert.match(await carCard(p, "4698"), /^510 Spadina/);
   assert.doesNotMatch(await p.textContent("#status"), /undefined|not an object|Cannot read/);
   assert.equal(await p.evaluate(() => labelOf({ kind: "sc", id: "4400" })), "car", "a label is never missing");
+  assert.deepEqual(t.errors, []); await t.ctx.close();
+});
+
+// ---- the last hour at the stop: how often this line has really come, from where its cars are now ----
+const freqOf = page => page.waitForFunction(() => { const f = document.querySelector("#sheet .freq"); return f && !/working it out/.test(f.textContent); }, null, { timeout: 8000 })
+  .then(() => page.evaluate(() => ({ text: document.querySelector("#sheet .freq").textContent.replace(/\s+/g, " ").trim(), bars: document.querySelectorAll("#sheet .freq .bar i").length })));
+// the 510's cars, exactly these: [id, dirTag, stop title (part), its direction's pattern]. Stopped at that stop.
+const only510 = (cars, stops) => (url, j) => {
+  if (!url.includes("command=vehicleLocations&a=ttc&r=510&")) return;
+  j.vehicle = cars.map(([id, dirTag, tag]) => ({ routeTag: "510", id, dirTag, lat: String(stops[tag].lat), lon: String(stops[tag].lon), heading: "160", speedKmHr: "0", secsSinceReport: "3", predictable: "true" }));
+  return j;
+};
+const cfg510 = JSON.parse(JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "king-spadina.json"), "utf8"))["https://retro.umoiq.com/service/publicJSONFeed?command=routeConfig&a=ttc&r=510&terse&verbose"].body).route;
+const at510 = Object.fromEntries(cfg510.stop.map(s => [s.tag, s])), run510 = tag => cfg510.direction.find(d => d.tag === tag).stop.map(s => s.tag);
+
+test("a streetcar's card says how many really came to that stop in the last hour, from where they are now and TTC's live travel times", async () => {
+  const down = run510("510_0_510A"), up = run510("510_1_510A"), king = down.findIndex(t => /King/.test(at510[t].title));
+  const cars = [
+    ["4401", "510_0_510A", down[king - 1]],              // the one tapped, a stop short of yours: last here a whole round trip ago
+    ["4402", "510_0_510A", down[king + 2]],              // two stops past yours
+    ["4403", "510_1_510A", up[2]],                       // back on its way north
+    ["8404", "510_0_510A", down[king + 1]],              // a replacement bus: never counted
+    ["4405", "510_0_KGUS", run510("510_0_KGUS")[2]],     // its trip began past your stop, so it never came by it… unless it began at it
+    ["4406", "", down[king + 1]],                        // on no trip: can't be said to have come
+  ];
+  // TTC's predictions: one car due at every stop asked about, 2 min from each to the next, all the way round
+  const answer = url => {
+    const asked = [...url.matchAll(/stops=510\|([^&]+)/g)].map(m => m[1]); if (asked.length <= 5) return;
+    const way = [...down.slice(king), ...up, ...down.slice(0, king)], t0 = 1.8e12;
+    return { predictions: asked.map(tag => ({ routeTag: "510", stopTag: tag, direction: { prediction: [{ vehicle: "4499", minutes: "1", epochTime: String(t0 + way.indexOf(tag) * 120e3) }] } })) };
+  };
+  const t = await open("king-spadina", { edit: only510(cars, at510), answer }), p = t.page;
+  assert.match(await carCard(p, "4401"), /Last hour here:/);
+  const f = await freqOf(p), agos = await p.evaluate(() => freqs.get(freqKey(sel)).agos);
+  const steps = [2, down.length - king + 2, down.length - king + up.length + king - 1].map(n => n * 2); // stops gone since yours × 2 min
+  const want = steps.filter(m => m <= 60);
+  if (/King/.test(at510[run510("510_0_KGUS")[0]].title)) want.push(4); // (its first stop is yours: it did leave from it)
+  want.sort((a, b) => a - b);
+  assert.equal(agos.length, want.length, `${agos} vs ${want}`);
+  agos.forEach((a, i) => assert.ok(Math.abs(a - want[i]) <= 1.5, `${agos} vs ${want}`));
+  assert.equal(f.bars, want.length);
+  const gap = Math.max(...agos.map((a, i) => a - (i ? agos[i - 1] : 0)), 60 - agos[agos.length - 1]);
+  assert.equal(f.text, `Last hour here: ~${want.length} streetcars one every ~${Math.round(60 / want.length)} min · longest gap ~${Math.round(gap)} min 1 h agonow`.replace("one every", "one every"));
+  // asked about once: closing and reopening the card within a minute doesn't ask again
+  const n = t.asked.length; await carCard(p, "4401"); await p.waitForTimeout(300); assert.equal(t.asked.length, n);
+  assert.deepEqual(t.errors, []); await t.ctx.close();
+});
+
+test("the last hour leaves out cars that turned back before reaching the stop, and says so when none has come", async () => {
+  // you're at Front, one stop past King, where these two turned back north
+  const up = run510("510_1_kg510"), cars = [["4401", "510_1_kg510", up[1]], ["4402", "510_1_kg510", up[4]], ["4403", "510_0_510A", run510("510_0_510A")[8]]];
+  const far = cars.slice(0, 2), t = await open("spadina-front", { edit: only510(cars, at510) }), p = t.page;
+  const agos = await p.evaluate(async far => {
+    const rc = await routeConfig("510"), P = tag => rc.dirs.find(d => d.tag === tag), F = P("510_0_510A"), stop = F.stops.find(s => /Front/.test(s.title));
+    const trip = roundTrip(F, P("510_1_510A"), stop); timeTrip(trip, []);
+    const at = ([id, dirTag, tag]) => ({ id, dirTag, ...F.all.concat(...rc.dirs.map(d => d.all)).find(s => s.tag === tag) });
+    const back = P("510_1_510A").all[3];
+    return [passedAgo(trip, rc, far.map(at)), passedAgo(trip, rc, [{ id: "1", dirTag: "510_1_510A", lat: back.lat, lon: back.lon }]).length];
+  }, far);
+  assert.deepEqual(agos, [[], 1], "turned back at King: never at Front; the one from the end of the line was");
+  await p.evaluate(() => { const v = last.top.find(v => v.stop && v.kind === "sc"); freqs.set(freqKey(v), { t: Date.now(), agos: [] }); select(v); });
+  assert.match((await freqOf(p)).text, /^Last hour here: no streetcars None of those running now has passed it\./);
+  assert.deepEqual(t.errors, []); await t.ctx.close();
+});
+
+test("a train's card says how many trains came to that station in the last hour: each is as far down the line as it is long ago", async () => {
+  // Line 1 both ways, a train every 5 min all along it, by what every platform says is next
+  const rail = {}; new Function("window", fs.readFileSync(path.join(__dirname, "..", "web", "rail-lines.js"), "utf8"))(rail);
+  const due = {}; for (const seq of rail.RAIL_LINES["1"].dirs) { let t = 0; for (const [code, , , , m] of seq) { t += m; due[code] = [0, 1, 2].map(k => Math.floor(t % 5 + 5 * k)).filter(m => t - m >= 0); } }
+  const answer = url => { const c = url.split("/").pop(); return due[c] && [{ line: "1", direction: "0", nextTrains: due[c].join(", "), directionText: "Northbound to Finch", stopCode: c }]; };
+  const t = await open("queen-yonge", { answer }), p = t.page;
+  const i = await p.evaluate(() => last.top.findIndex(v => v.kind === "train" && v.line === "1")); assert.ok(i >= 0);
+  await p.evaluate(i => select(last.top[i]), i);
+  const f = await freqOf(p); assert.match(f.text, /^Last hour here: ~1[123] trains one every ~5 min · longest gap ~[5-9] min/);
+  assert.ok(f.bars >= 11 && f.bars <= 13, f.text);
+  assert.deepEqual(t.errors, []); await t.ctx.close();
+});
+
+test("the last hour: the card keeps its size while it's worked out, says when it can't be, and a replacement bus's card has none", async () => {
+  let down = true; const many = url => (url.match(/stops=/g) || []).length > 5;
+  const t = await open("king-spadina", { device: "iPhone SE", slow: url => many(url) ? 500 : 0, answer: url => many(url) && down ? null : undefined }), p = t.page;
+  const id = await p.evaluate(() => last.top.find(v => v.kind === "sc" && v.stop).id), size = () => p.$eval("#sheet", el => el.scrollHeight);
+  assert.match(await carCard(p, id), /Last hour here: working it out…/); const h = await size();
+  assert.match((await freqOf(p)).text, /couldn't work it out Tap the dot to try again\./); assert.equal(await size(), h);
+  down = false; assert.match(await carCard(p, id), /working it out|streetcar/);
+  await p.waitForFunction(() => /~\d+ streetcar|no streetcars/.test(document.querySelector("#sheet .freq").textContent), null, { timeout: 8000 });
+  assert.equal(await size(), h, "same height with the answer in");
+  const bus = await p.evaluate(() => last.close.length && last.close[0].id);
+  if (bus) assert.doesNotMatch(await busCard(p, bus), /Last hour/);
   assert.deepEqual(t.errors, []); await t.ctx.close();
 });
 

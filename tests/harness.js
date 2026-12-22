@@ -31,16 +31,21 @@ const loadFixtures = name => JSON.parse(fs.readFileSync(fixtureFile(name), "utf8
 // order), and the ones with no recording (those fail).
 // edit(url, json) may change a response before the page sees it (e.g. to put a car on a short-turn trip), or
 // return null to have that request fail as if the feed were down. slow(url) may return ms to hold a response back.
-async function replay(page, name, { edit, slow } = {}) {
+// answer(url) may supply a response itself (a value, sent as JSON); undefined leaves it to the recording.
+// What an open card asks to work out the last hour (predictions all along the route, platforms down the line) isn't in the
+// recordings: unless answer() has it, TTC knows of nothing there.
+const forLastHour = url => (url.match(/stops=/g) || []).length > 5 || url.includes("/get-next-train-time/");
+async function replay(page, name, { edit, slow, answer } = {}) {
   const fx = loadFixtures(name), asked = [], missing = [];
   const fail = (route, status) => route.fulfill({ status, body: "{}", headers: { "access-control-allow-origin": "*" } });
   await page.route(FEEDS, async route => {
-    const url = route.request().url(), hit = fx[url];
+    const url = route.request().url(), said = answer && answer(url);
+    const hit = said !== undefined ? { status: said === null ? 503 : 200, body: JSON.stringify(said) } : fx[url] || (forLastHour(url) ? { status: 200, body: "[]" } : null);
     asked.push({ url, t: Date.now() });
     if (!hit) { missing.push(url); return fail(route, 404); }
     const ms = slow && slow(url); if (ms) await new Promise(r => setTimeout(r, ms));
     let body = hit.body;
-    if (edit) { const out = edit(url, JSON.parse(body)); if (out === null) return fail(route, 503); if (out !== undefined) body = JSON.stringify(out); }
+    if (edit && hit === fx[url]) { const out = edit(url, JSON.parse(body)); if (out === null) return fail(route, 503); if (out !== undefined) body = JSON.stringify(out); }
     return route.fulfill({ status: hit.status, body,
       headers: { "content-type": "application/json", "access-control-allow-origin": "*" } });
   });
