@@ -54,7 +54,7 @@ async function aboard({ me, cars, alerts, more, native = true, device }) {
     return p.evaluate(([lat, lon, t, native]) => native ? railNative.position(lat, lon, 8, t) : window.__fix && __fix({ coords: { latitude: lat, longitude: lon, accuracy: 8 }, timestamp: t }), [lat, lon, T0 + s * 1000, native]); };
   await fix();
   // lets n seconds pass; → every different thing the strip said, with when
-  const run = async n => { const said = []; for (const end = s + n; s < end;) { s++; await p.clock.runFor(1000); await fix(); const x = (await strip()).replace(/, \d+ km\/h/, ""); if (!said.length || said[said.length - 1].x !== x) said.push({ s, x }); } return said; };
+  const run = async n => { const said = []; for (const end = s + n; s < end;) { s++; await p.clock.runFor(1000); await fix(); const x = (await strip()); if (!said.length || said[said.length - 1].x !== x) said.push({ s, x }); } return said; };
   const felt = () => p.evaluate(() => __t.haptics.filter(h => h.notify).map(h => h.notify));
   return Object.assign(t, { run, strip, felt, asked, done: async () => { assert.deepEqual(t.errors, [], "page errors"); await t.ctx.close(); } });
 }
@@ -69,7 +69,7 @@ test("on board: standing and walking are left alone; at vehicle speed it names t
   await t.run(1); const pings = vehicles(t.asked).length;
   assert.deepEqual((await t.run(78)).map(x => x.x), [""], "on foot"); assert.equal(vehicles(t.asked).length, pings, "nothing more asked of TTC meanwhile");
   const said = await t.run(110);
-  assert.match(said[1].x, /^You're moving Working out what you're on…$/); assert.ok(said[1].s <= 95, `noticed at ${said[1].s} s`);
+  assert.match(said[1].x, /^You're on the move Working out what you're on…$/); assert.ok(said[1].s <= 95, `noticed at ${said[1].s} s`);
   assert.match(said[2].x, /^504 You're on car 4501 → Broadview Station ✓ Goes all the way: King → Queen → Broadview$/); assert.ok(said[2].s <= 155, `known at ${said[2].s} s`);
   assert.ok(said.every(x => !/450[23]|8300/.test(x.x)), JSON.stringify(said));
   assert.ok(vehicles(t.asked).filter(a => a.s > said[2].s + 1).every(a => /r=504&/.test(a.url)), "then only its own route is asked for");
@@ -109,7 +109,33 @@ test("on board: a car that leaves its route says which street it's on instead, a
   assert.match(first.x, /^504 You're on car 4501 → Dundas West Station Off its route: on King, not (Spadina|Queen)$/);
   assert.match(last, /^504 You're on car 4501 → Dundas West Station Off its route: on King, not Queen$/, "still known once it's on no trip");
   await t.page.locator("#ride").tap(); await t.page.clock.runFor(400);
-  assert.match(await t.page.$eval("#sheet", el => el.innerText.replace(/\s+/g, " ")), /Off its route: on King, not Queen .*on no trip right now.* TTC: Detour westbound via King St W.*Its route from here, if it gets back on it Queen → Roncesvalles → Dundas/);
+  assert.match(await t.page.$eval("#sheet", el => el.innerText.replace(/\s+/g, " ")), /Off its route: on King, not Queen TTC: Detour westbound via King St W and Shaw St due to construction\. TTC's route from here Queen → Roncesvalles → Dundas/);
+  await t.done();
+});
+
+test("on board: when TTC's published route is wrong and all the route's cars go the other way, that's said plainly, without alarm; not if some keep to it", async () => {
+  // as on 22 Dec 2026: TTC had the 504 on Queen between Spadina and Shaw, every car ran on King
+  const west = [...WEST.slice(0, WEST.findIndex(s => /Spadina Ave At King/.test(s.title))), ...KING_WEST.slice(KING_WEST.findIndex(s => /King St West At Spadina/.test(s.title)))];
+  const on = (s, c, len) => ({ ...c, dirTag: len(s) > SPADINA + 150 ? "" : "504_1_504Acon" });
+  const mine = car("4501", "504_1_504Acon", west, JOHN - 500), cars = s => [on(s, mine, s => JOHN - 500 + 8 * s), ...[["4504", 300], ["4505", 900]].map(([id, m]) => on(s, car(id, "504_1_504Acon", west, SPADINA + m, { v: 2 }), s => SPADINA + m + 2 * s)), car("4503", "504_0_504Acon", EAST, 1500)];
+  let t = await aboard({ me: mine.at, cars, alerts: [["504", "Line 2 Bloor-Danforth: Bypass at Broadview station due to a security incident."]] });
+  const said = await t.run(230), x = said.map(y => y.x);
+  assert.ok(x.some(y => /504s are running on King, not (Spadina|Queen), near .+\. Expect yours to as well$/.test(y)), "before you get there: " + JSON.stringify(said));
+  assert.match(x[x.length - 1], /^504 You're on car 4501 → Dundas West Station Running on King, not Queen as TTC's route has it\. So are 2 other 504s$/);
+  assert.ok(!x.some(y => /Off its route|no trip|Line 2/.test(y)), JSON.stringify(x));
+  assert.equal((await t.felt()).filter(f => f === "warning").length, 0);
+  assert.equal(await t.page.$eval("#ride", el => el.classList.contains("bad")), false);
+  await t.done();
+  // another on King too, but two others where TTC has them, on Queen
+  const queen = to(WEST, /Queen St West At Augusta/);
+  t = await aboard({ me: mine.at, cars: s => [...cars(s).slice(0, 2), car("4506", "504_1_504Acon", WEST, queen, { v: 1 }), car("4507", "504_1_504Acon", WEST, queen + 300, { v: 1 })] });
+  await t.run(215); assert.match(await t.strip(), /Off its route: on King, not Queen\. Other 504s are on it$/); await t.done();
+  // back on Queen past Shaw: TTC takes minutes to give it its trip back, which is no news
+  const shaw = KING_WEST.findIndex(s => /King St West At Shaw/.test(s.title)), back = [...KING_WEST.slice(shaw - 3, shaw + 1), ...WEST.slice(WEST.findIndex(s => /Queen St West At Shaw/.test(s.title)))];
+  const late = car("4501", "", back, 0);
+  t = await aboard({ me: late.at, cars: [late, car("4504", "", KING_WEST.slice(shaw - 4), 0, { v: 1 }), car("4503", "504_0_504Acon", EAST, 1500), car("4502", "504_1_504Acon", WEST, 500)] });
+  const home = (await t.run(230)).map(y => y.x);
+  assert.ok(home.some(y => /Running on King, not Queen/.test(y)) && /You're on car 4501.*✓/.test(home[home.length - 1]) && !home.some(y => /no trip/.test(y)), JSON.stringify(home));
   await t.done();
 });
 
@@ -118,7 +144,7 @@ test("on board: a car ahead that has left the route is a warning yours may too; 
   const ahead = { ...car("4504", "", KING_WEST.slice(king + 1), 100, { v: 1 }) }; // on King past Spadina, on no trip, creeping west
   const rest = [car("4502", "504_1_504Acon", WEST, 500), car("4503", "504_0_504Acon", EAST, 1500)];
   const t = await aboard({ me: mine.at, cars: s => [{ ...mine, ...(s >= 150 ? { route: "501", dirTag: "501_1_501Acon" } : {}) }, ahead, ...rest] });
-  await t.run(110); assert.match(await t.strip(), /^504 You're on car 4501 → Dundas West Station A car ahead is off this route near .+\. Yours may go that way too$/);
+  await t.run(110); assert.match(await t.strip(), /^504 You're on car 4501 → Dundas West Station A car ahead is on King, not (Spadina|Queen), near .+\. Yours may go that way too$/);
   await t.run(70); assert.match(await t.strip(), /^501 You're on car 4501 .*Now on route 501, no longer the 504$/);
   assert.ok(vehicles(t.asked).some(a => /command=vehicleLocation&a=ttc&v=4501/.test(a.url)), "it's asked for by its number once it's off the 504's list");
   await t.done();
@@ -133,12 +159,12 @@ test("on board: once you've got off, it stops saying so; and driving in somethin
   // in a car on the next street over, 250 m north of the track, faster than the streetcars
   const drive = car("x", "", EAST, 2000, { v: 12 });
   t = await aboard({ me: s => off(drive.at(s), 0, 250), cars: [mine, car("4502", "504_0_504Acon", EAST, 1900)] });
-  const x = await t.run(150); assert.ok(x.every(y => !/You're on/.test(y.x)), JSON.stringify(x)); assert.equal(await t.strip(), "", "it gives up quietly");
+  const x = await t.run(150); assert.ok(x.every(y => !/You're on (car|bus|replacement)/.test(y.x)), JSON.stringify(x)); assert.equal(await t.strip(), "", "it gives up quietly");
   await t.done();
   // …which then pulls up beside a streetcar standing at its stop
   const park = 60, there = drive.at(park);
   t = await aboard({ me: s => drive.at(Math.min(s, park)), cars: [{ ...mine, at: () => there }, car("4502", "504_0_504Acon", EAST, 200)] });
-  const y = await t.run(170); assert.ok(y.every(z => !/You're on/.test(z.x)), JSON.stringify(y)); await t.done();
+  const y = await t.run(170); assert.ok(y.every(z => !/You're on (car|bus|replacement)/.test(z.x)), JSON.stringify(y)); await t.done();
 });
 
 test("on board: two cars nose to tail are both named; a regular bus is recognized too", async () => {
