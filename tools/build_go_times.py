@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build web/go-times.json, the GO Transit and UP Express timetable for stations in and just outside Toronto.
+"""Build web/go-times.json, the GO Transit and UP Express timetable: every station a train to or from Toronto calls at.
 
 Usage: python3 tools/build_go_times.py GO-GTFS.zip UP-GTFS.zip web/go-times.json
 
@@ -14,7 +14,6 @@ Refuses to write (exit 1) when the result doesn't look like a timetable.
 """
 import collections, csv, datetime, io, json, math, os, sys, zipfile
 
-BOX = (43.58, 43.855, -79.64, -79.115)  # Toronto, with the stations just past its edge
 BESIDE_M = 350                          # a bus stop this near a station is that station's
 UNION = "UN"
 DAYS = 70                               # how far ahead to go
@@ -88,11 +87,10 @@ def main(go, up, out):
     def index(table, x):
         k = json.dumps(x); return table.setdefault(k, len(table))
     names, boards, days, counts = {}, {}, {}, {}
-    near = sorted((s for s, p in places.items() if BOX[0] <= p[1] <= BOX[1] and BOX[2] <= p[2] <= BOX[3]), key=lambda s: places[s][0])
+    near = sorted(places, key=lambda s: places[s][0])
     dates = sorted({k[1] for k in board}); order = {l: i for i, l in enumerate(sorted(lines, key=lambda l: (l == "UP", lines[l][0])))}
     stations = {s: {} for s in near}
     for (s, d, line, to, bus), deps in sorted(board.items(), key=lambda kv: (order[kv[0][2]], kv[0][3], kv[0][4])):
-        if s not in stations: continue
         deps = sorted(set(deps)); ts = [t for t, _ in deps]; who = [index(names, w) for _, w in deps]
         stations[s].setdefault(d, []).append([order[line], to, 1 if bus else 0, [ts[0]] + [b - a for a, b in zip(ts, ts[1:])], who[0] if len(set(who)) == 1 else who])
     data = {
@@ -104,7 +102,7 @@ def main(go, up, out):
     data |= {"names": [json.loads(k) for k in names], "boards": [json.loads(k) for k in boards], "counts": [json.loads(k) for k in counts]}
     # is this a timetable?
     now = f"{today:%Y%m%d}"; trains = sum(n for (d, _), (n, _) in union.items() if d == now)
-    if not (len(near) >= 25 and len(lines) >= 8 and now in dates and trains >= 60 and len(dates) >= 14):
+    if not (len(near) >= 60 and len(lines) >= 8 and now in dates and trains >= 60 and len(dates) >= 14):
         sys.exit(f"doesn't look right, nothing written: {len(near)} stations, {len(lines)} lines, {len(dates)} dates, {trains} trains from Union on {now}")
     with open(out + ".tmp", "w") as f: json.dump(data, f, separators=(",", ":"), ensure_ascii=False)
     os.replace(out + ".tmp", out)

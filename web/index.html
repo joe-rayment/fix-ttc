@@ -23,6 +23,7 @@
   --st:env(safe-area-inset-top);--sb:env(safe-area-inset-bottom);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{background:var(--bg)} /* iOS paints what the page can't reach with this (black without it): see fitScreen */
 html,body{margin:0;height:100%;overflow:hidden;color:var(--ink);overscroll-behavior:none;
   font:16px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;-webkit-text-size-adjust:100%;
   -webkit-user-select:none;user-select:none}
@@ -36,6 +37,7 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
   background:linear-gradient(to bottom,#38e39a55,#5dffb6 70%,#5dffb6)}
 .sweeping #sweep{opacity:1}
 
+#edge{position:absolute;left:0;right:0;bottom:0;height:70px;background:linear-gradient(transparent,var(--bg));pointer-events:none}
 #ping{position:absolute;left:50%;top:calc(50% + var(--cy, 0px));width:84px;height:84px;margin:-42px 0 0 -42px;border-radius:50%;padding:0;
   border:2px solid var(--sonar);background:radial-gradient(circle,#1d5a42 0%,#0d2a1f 70%);color:var(--sonar);
   font:800 14px/1 inherit;letter-spacing:.22em;text-indent:.22em;box-shadow:0 0 28px #38e39a55,0 0 0 6px #38e39a14;
@@ -73,10 +75,10 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 #ride .rt>span{display:block}
 #ride .ok{color:var(--sonar)}
 #ride .warn{color:var(--warn);font-weight:600}
-#go{position:absolute;left:10px;right:10px;bottom:calc(var(--sb) + 10px);max-width:480px;height:36px;margin:0 auto;display:flex;align-items:center;gap:8px;
+#go{position:absolute;left:10px;right:10px;bottom:calc(var(--sb) + 10px);max-width:480px;height:36px;margin:0 auto;display:flex;align-items:center;gap:4px;
   padding:0 12px 0 6px;border-radius:12px;border:1px solid var(--rule);background:var(--sheet);color:var(--muted);font:inherit;font-size:13.5px;text-align:left;cursor:pointer}
 #go[hidden],.sheet-open #go,.riding #go{display:none}
-#go .gt{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#go span{white-space:nowrap}#go .gob{margin-right:4px}#go .gt{overflow:hidden;text-overflow:ellipsis}#go .gn{flex:none}#go .gw{flex:0 99 auto;overflow:hidden;text-overflow:ellipsis} /* short of room, the destination goes first; the time stays */
 #go b{color:var(--ink);font-weight:600}
 @media (min-height:481px){.going #hint{bottom:calc(var(--sb) + 54px)}}
 @media (max-height:480px){#go{display:none}} /* a phone on its side: the radar needs the height */
@@ -95,7 +97,6 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 .north{fill:var(--sonar);font:800 13px -apple-system,system-ui,sans-serif}
 .acc{fill:#ffb3470d;stroke:var(--warn);stroke-opacity:.6;stroke-width:1.2;stroke-dasharray:2 5;stroke-linecap:round}
 .acclbl{fill:var(--warn);opacity:.85;font:600 11px -apple-system,system-ui,sans-serif;paint-order:stroke;stroke:#0a1d16;stroke-width:3px}
-.ctx{fill-opacity:.35;pointer-events:none}
 #ghosts{pointer-events:none}
 .blip{cursor:pointer}
 .halo{opacity:.22}
@@ -187,6 +188,7 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 <body>
 <svg id="radar" aria-hidden="true"></svg>
 <div id="sweep"></div>
+<div id="edge"></div>
 <button id="ping" type="button" aria-label="Ping for the 5 nearest streetcars and trains">PING</button>
 <div id="top"><div id="status">Tap PING</div>
   <button id="compassBtn" type="button" aria-label="Compass"><svg viewBox="-16 -16 32 32"><g id="needle">
@@ -202,7 +204,7 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
   <p>The centre is you. Tap it to ping: the radar line sweeps round once and each vehicle lights up as the line
     reaches it. Tap a dot for details: its number, the stop nearest you on its route, how far it is from that stop
     (along the track) and how far you are. Another dot swaps the card; empty space closes it. The radar turns with your
-    phone, so up is the way you're facing; tap the compass for north-up. The 5 nearest are labelled, others are faint;
+    phone, so up is the way you're facing; tap the compass for north-up. Only the 5 nearest are drawn;
     ones off the edge of the screen show their distance. A trip TTC runs as a lettered branch is labelled with it (504B).</p>
   <p>Only real streetcars (TTC fleet #4400–4699) and subway/LRT trains are shown. Replacement buses running under streetcar
     route numbers never count toward the 5 nearest; within 150 m they appear as grey ✕ squares so you can check the
@@ -453,7 +455,7 @@ function refine() {
   if (wait > 0) { refineT = setTimeout(refine, wait); return; }
   recentred = Date.now();
   const pos = last.pos = fixPos();
-  for (const v of [...last.top, ...last.ctx, ...last.close, ...last.stns]) v.d = meters(pos, v);
+  for (const v of [...last.top, ...last.close, ...last.stns]) v.d = meters(pos, v);
   last.top.sort(byDist); last.close.sort(byDist); last.stns.sort(byDist);
   redraw(); showStatus(); showWhere();
 }
@@ -967,10 +969,11 @@ function freqHTML(v) {
 
 // ---- GO Transit and UP Express: the published timetable -----------------------
 // Not live: Metrolinx's live feed needs a key. go-times.json (tools/build_go_times.py, rebuilt with every deploy and once a day)
-// has when trains leave each station in and just outside Toronto, per date, and when GO's buses that do a line's job leave from
+// has when trains leave each station, per date, and when GO's buses that do a line's job leave from
 // beside it. Only what runs on rails is listed as a train.
 const GO_SOON = 120;    // min: the station offered is the nearest with a train this soon…
-const GO_REACH = 5000;  // m: …unless that's further than this: then just the nearest
+const GO_REACH = 5000;  // m: …unless that's further than this, or 1½ times as far as the nearest
+const GO_DRIVE = 60;    // min: a station further off than this by car isn't offered
 const GO_GAP = 60;      // …and buses are mentioned where the next train is further off than this
 const GO_OLD_DAYS = 21; // a timetable this old says so
 const GO_DAY_MS = 864e5, GO_NIGHT = 240; // trains up to 4 a.m. belong to the night before
@@ -993,57 +996,82 @@ function goNow() { // Toronto's date (as UTC midnight, ms) and minutes past midn
 }
 const goDate = (day, k) => goT.dates.indexOf(new Date(day + k * GO_DAY_MS).toISOString().slice(0, 10).replace(/-/g, ""));
 const goToday = now => goDate(now.day, now.min < GO_NIGHT ? -1 : 0); // the service day under way
-function goPlace(found) { found.stns = goT ? goT.stations.map(([id, name, lat, lon, days]) => { const p = { kind: "go", id, name, lat, lon, days }; return { ...p, d: meters(found.pos, p) }; }).sort(byDist) : []; }
-// What leaves a station from now on: a row per line and direction, { L, to: toward Union?, trains, buses, over }, each departure
+// How long a drive is, about: worked out here, so where you are isn't sent to anyone. 9 min plus 1 min for each straight-line km is within
+// 8 min on average of 86 real drives between Ontario towns and GO stations, except across a lake: then it's by way of the shore.
+const LAKES = [ // [middle of the lake, the ways round it]
+  [[[43.30, -79.74], [43.42, -79.58], [43.58, -79.42], [43.60, -79.27], [43.72, -79.08], [43.80, -78.80], [43.82, -78.20], [43.60, -77.60], [43.30, -77.60], [43.30, -79.07], [43.23, -79.40], [43.26, -79.70]], [[43.31, -79.83]]], // Ontario
+  [[[44.28, -79.48], [44.38, -79.52], [44.50, -79.45], [44.55, -79.38], [44.45, -79.22], [44.33, -79.28], [44.28, -79.40]], [[44.18, -79.56], [44.63, -79.40]]], // Simcoe
+];
+const sideOf = (a, b, c) => (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]);
+const crosses = (a, b, c, d) => sideOf(a, b, c) * sideOf(a, b, d) < 0 && sideOf(c, d, a) * sideOf(c, d, b) < 0;
+function driveMin(p, q) {
+  const a = [p.lat, p.lon], b = [q.lat, q.lon], at = ([lat, lon]) => ({ lat, lon });
+  const lake = LAKES.find(([shore]) => shore.some((c, i) => crosses(a, b, c, shore[(i + 1) % shore.length])));
+  return 9 + (lake ? Math.min(...lake[1].map(w => meters(p, at(w)) + meters(at(w), q))) : meters(p, q)) / 1000;
+}
+// stations you could get to: d metres away, drive minutes by car (0 where you'd walk)
+function goPlace(found) {
+  found.stns = !goT ? [] : goT.stations.map(([id, name, lat, lon, days]) => {
+    const p = { kind: "go", id, name, lat, lon, days }, d = meters(found.pos, p);
+    return { ...p, d, drive: d < FAR_M ? 0 : driveMin(found.pos, p) };
+  }).filter(st => st.drive <= GO_DRIVE).sort(byDist);
+}
+// What leaves a station from now on, or from when you could be there by car: a row per line and direction, { L, to: toward Union?, trains, buses, over }, each departure
 // { t: minutes from today's midnight, who: where the train goes, or the bus's route }. ran: how many trains call here in this
 // service day, over: none of them still to come.
 function goBoard(st, now = goNow()) {
-  const rows = new Map(), tonight = (now.min < GO_NIGHT ? 0 : 1440) + GO_NIGHT;
+  const rows = new Map(), from = now.min + st.drive, tonight = (now.min < GO_NIGHT ? 0 : 1440) + GO_NIGHT;
   for (let k = -1; k <= 7; k++) {
     const i = goDate(now.day, k); if (i < 0) continue;
     for (const [l, to, bus, gaps, who] of goT.boards[st.days[i]]) {
       const key = l * 2 + (to ? 0 : 1); if (!rows.has(key)) rows.set(key, { l, L: goT.lines[l], to, trains: [], buses: [], ran: 0 });
       const list = rows.get(key)[bus ? "buses" : "trains"]; let t = k * 1440;
       if (!bus && i === goToday(now)) rows.get(key).ran = gaps.length;
-      gaps.forEach((g, n) => { t += g; if (t >= now.min) list.push({ t, who: goT.names[typeof who === "number" ? who : who[n]] }); });
+      gaps.forEach((g, n) => { t += g; if (t >= from) list.push({ t, who: goT.names[typeof who === "number" ? who : who[n]] }); });
     }
   }
   const all = [...rows.entries()].sort((a, b) => a[0] - b[0]).map(r => r[1]);
   for (const r of all) { r.trains.sort((a, b) => a.t - b.t); r.buses.sort((a, b) => a.t - b.t); r.over = !r.trains.length || r.trains[0].t >= tonight; }
   return all;
 }
-const goNext = rows => rows.map(r => r.trains[0]).filter(Boolean).sort((a, b) => a.t - b.t)[0] || null;
+function goNext(rows) { // the next train; with no streetcar or subway around you're out of town, so the next one to Toronto
+  const home = last.top.length ? [] : rows.filter(r => r.to);
+  return (home.length ? home : rows).map(r => r.trains[0]).filter(Boolean).sort((a, b) => a.t - b.t)[0] || null;
+}
 function goPick(now) { // the station to offer: the nearest you could soon leave from by train
-  for (const st of last.stns.filter(st => st.d <= GO_REACH)) { const n = goNext(goBoard(st, now)); if (n && n.t - now.min <= GO_SOON) return st; }
+  const reach = Math.max(GO_REACH, 1.5 * last.stns[0].d);
+  for (const st of last.stns.filter(st => st.d <= reach)) { const n = goNext(goBoard(st, now)); if (n && n.t - now.min - st.drive <= GO_SOON) return st; }
   return last.stns[0];
 }
 const goHalf = t => ((t % 1440) + 1440) % 1440 < 720 ? "am" : "pm";
 const goClock = t => { const m = ((t % 1440) + 1440) % 1440; return `${Math.floor(m / 60) % 12 || 12}:${String(m % 60).padStart(2, "0")}`; };
-function goTime(t, now) { // "10:12 pm"; with its day once that's not today or tonight
+function goTime(t, now, brief) { // "10:12 pm"; with its day once that's not today or tonight
   const k = Math.floor(t / 1440), far = k > 1 || (k === 1 && t - 1440 >= GO_NIGHT);
-  return `${far ? (k === 1 ? "tomorrow " : new Date(now.day + k * GO_DAY_MS).toLocaleDateString("en-CA", { weekday: "short", timeZone: "UTC" }).replace(".", "") + " ") : ""}${goClock(t)} ${goHalf(t)}`;
+  return `${far ? (k === 1 && !brief ? "tomorrow " : new Date(now.day + k * GO_DAY_MS).toLocaleDateString("en-CA", { weekday: "short", timeZone: "UTC" }).replace(".", "") + " ") : ""}${goClock(t)} ${goHalf(t)}`;
 }
 const goTimes = (list, now) => list.map((d, i) => i && goHalf(d.t) === goHalf(list[i - 1].t) ? goClock(d.t) : goTime(d.t, now)); // am/pm said once
 const goBadge = st => `<span class="gob${st.id === "PA" ? " up" : ""}">${st.id === "PA" ? "UP" : "GO"}</span>`;
-const goShort = who => who.replace(/ (Station|Airport|GO Centre)$/, ""), goName = st => st.name.replace(/ (GO|Station|Airport)$/, "");
+const goShort = who => who.replace(/ (Station|Airport|GO Centre)$/, ""), goName = st => st.name.replace(/ (GO|Station|Airport|GO Centre| Waterfront GO|Innovation District GO)$|^Durham College (?=Oshawa)/g, "").replace(/ Waterfront$/, "");
+const goDrive = st => `${Math.round(st.drive / 5) * 5} min drive`;
 function drawGo() { // the strip at the bottom
-  const el = $("#go"); let html = "";
+  const el = $("#go"); let html = ""; if (last) last.go = null;
   if (last && last.stns && last.stns.length) {
     const now = goNow(), st = last.go = goPick(now), n = goNext(goBoard(st, now));
-    if (goToday(now) >= 0) html = `${goBadge(st)}<span class="gt"><b>${esc(goName(st))}</b> ${fmtDist(st.d)} · ${n ? `sched. <b>${n.t - now.min < 720 ? goClock(n.t) : goTime(n.t, now)}</b> → ${esc(goShort(n.who))}` : "no trains this week"}</span>`;
+    if (goToday(now) >= 0) html = `${goBadge(st)}<span class="gt"><b>${esc(goName(st))}</b> ${st.drive ? "~" + goDrive(st) : fmtDist(st.d)} · </span>${n ? `<span class="gn">sched. <b>${n.t - now.min < 720 ? goClock(n.t) : goTime(n.t, now, true)}</b> </span><span class="gw">→ ${esc(goShort(n.who))}</span>` : `<span class="gn">no trains this week</span>`}`;
   }
   setHTML(el, html); el.hidden = !html; document.body.classList.toggle("going", !!html);
 }
 function goCard(st) {
-  const now = goNow(), rows = goBoard(st, now), today = goToday(now), m = meters(last.pos, st), here = m <= 100, walk = Math.max(1, Math.round(m * 1.25 / 80));
+  const now = goNow(), rows = goBoard(st, now), today = goToday(now), from = now.min + st.drive, m = meters(last.pos, st), here = m <= 100, walk = Math.max(1, Math.round(m * 1.25 / 80));
   const count = today >= 0 ? goT.counts[goT.union[today]] : [], told = new Set();
   const list = rows.map(({ l, L, to, trains, buses, ran, over }) => {
-    const next = trains[0], bus = buses.filter(b => b.t - now.min <= GO_SOON && (!next || b.t < next.t)).slice(0, 2), [n, b] = count[l] || [0, 0];
-    const gap = !next || next.t - now.min > GO_GAP, no = [];
-    if (count.length && !n) no.push("No trains today."); else if (!ran) no.push("None stop here today."); else if (over) no.push(`No more trains ${now.min < GO_NIGHT || now.min >= 1080 ? "tonight" : "today"}.`);
+    const next = trains[0], bus = buses.filter(b => b.t - from <= GO_SOON && (!next || b.t < next.t)).slice(0, 2), [n, b] = count[l] || [0, 0];
+    const gap = !next || next.t - from > GO_GAP, no = [];
+    if (count.length && !n) no.push("No trains today."); else if (!ran) no.push("None stop here today."); else if (over) no.push(`${st.drive ? "None you'd make" : "No more trains"} ${now.min < GO_NIGHT || now.min >= 1080 ? "tonight" : "today"}.`);
     if (gap && bus.length) no.push(`✕ Buses instead: ${goTimes(bus, now).join(", ")} (route ${[...new Set(bus.map(x => x.who))].join(", ")}).`);
     if (n && b >= 2 * n && !told.has(l)) no.push(`Mostly buses today: ${n} train${n > 1 ? "s" : ""} and ${b} buses from Union.`);
     told.add(l);
+    if (!next && !ran && n) return ""; // (the end of the line: only trains coming in)
     const show = over ? trains.slice(0, 1) : trains.filter(x => x.t < (now.min < GO_NIGHT ? 0 : 1440) + GO_NIGHT).slice(0, 3), times = goTimes(show, now);
     return `<div class="gorow"><i style="background:${L[1]}"></i><div>${times.length ? `<span class="tm"><b>${times[0]}</b>${times.slice(1).map(x => `<span> · ${x}</span>`).join("")}</span>` : ""}
       <b>${esc(L[0])}</b> →&nbsp;${esc(next ? goShort(next.who) : to ? "Union" : "outbound")}${no.length ? ` <span class="no">${no.join(" ")}</span>` : ""}</div></div>`;
@@ -1051,30 +1079,33 @@ function goCard(st) {
   const skipped = st === last.go && last.stns[0] !== st ? last.stns[0] : null, old = (Date.now() - Date.parse(goT.made)) / GO_DAY_MS > GO_OLD_DAYS;
   return `${cardHead(goBadge(st), esc(st.name), "")}
     <div class="sh-id"><span class="chip muted">Timetable, not live</span>${here ? ` <span class="chip ok">✓ At the station</span>` : ""}</div>
-    ${here ? "" : `<div class="dirn" data-brg="${bearing(last.pos, st).toFixed(1)}" data-d="${fmtDist(m)}" data-tail="${m < 3000 ? `${walk} min walk` : ""}">
+    ${here ? "" : `<div class="dirn" data-brg="${bearing(last.pos, st).toFixed(1)}" data-d="${fmtDist(m)}" data-tail="${st.drive ? `about ${goDrive(st)}` : `${walk} min walk`}">
       <div class="row"><svg viewBox="-20 -20 40 40"><path class="arw" d="M0,-17 L12,11 L0,5 L-12,11 Z"/></svg>
-      <div class="txt"><span class="you"><i>You:</i> <u></u> <a href="https://maps.apple.com/?daddr=${st.lat},${st.lon}&dirflg=w" target="_blank" rel="noopener">Maps ↗</a></span>
-      ${skipped ? `<span>${esc(skipped.name)} is nearer (${fmtDist(skipped.d)}), but has no train in the next 2 h.</span>` : ""}</div></div></div>`}
+      <div class="txt"><span class="you"><i>You:</i> <u></u> <a href="https://maps.apple.com/?daddr=${st.lat},${st.lon}&dirflg=${st.drive ? 'd' : 'w'}" target="_blank" rel="noopener">Maps ↗</a></span>
+      ${skipped ? `<span>${esc(skipped.name)} is nearer (${fmtDist(skipped.d)}), but has no train ${st.drive ? "soon after you'd get there" : "in the next 2 h"}.</span>` : ""}
+      ${st.drive ? `<span>Trains from ${goTime(Math.ceil(from), now)}, when you could be there.</span>` : ""}</div></div></div>`}
     <div style="margin-top:8px">${list || `<div class="gorow"><div>No trains in the next week.</div></div>`}</div>
     <div class="sh-meta" style="margin-top:6px">From GO's timetable of ${new Date(goT.made).toLocaleDateString("en-CA", { month: "short", day: "numeric", timeZone: "UTC" })}. Delays, cancellations and last-minute buses don't show here.${old ? ` <span style="color:var(--warn)">It's old: GO may have changed it since.</span>` : ""}</div>`;
 }
 
 // ---- a ping's findings ------------------------------------------------------
-// Everything the radar shows for a position: the 5 nearest, the rest (drawn faint), replacement buses right by you.
+// Everything the radar shows for a position: the 5 nearest, and replacement buses right by you. A streetcar or subway further off than
+// TTC_M isn't worth showing: by the time you got there it would be long gone. (In Toronto only the far northeast corner, by Steeles and Beare, is that far from a line.)
+const TTC_M = 15e3;
 async function gather(pos, feed) {
   const lines = LINES.map(L => ({ L, near: Math.min(...L.dirs.flat().map(p => meters(pos, p))) }));
   const trainsOf = pick => trains(pos, lines.filter(pick).map(l => l.L));
   const [sc, tr] = await Promise.all([streetcars(pos, feed).catch(() => null), trainsOf(l => l.near <= NEAR_LINE).catch(() => null)]);
   let all = [...(sc ? sc.cars : []), ...(tr || [])].sort(byDist);
-  // no distance cap: check farther lines whose trains could still be among the 5 nearest
+  // check farther lines whose trains could still be among the 5 nearest
   const d5 = all.length >= SHOW ? all[SHOW - 1].d : Infinity;
-  all = all.concat(await trainsOf(l => l.near > NEAR_LINE && l.near - 1500 < d5).catch(() => [])).sort(byDist);
-  const top = all.slice(0, SHOW), buses = sc ? sc.buses.sort(byDist) : [], close = buses.filter(b => b.d <= VERIFY_M);
+  all = all.concat(await trainsOf(l => l.near > NEAR_LINE && l.near <= TTC_M && l.near - 1500 < d5).catch(() => [])).sort(byDist);
+  const top = all.filter(v => v.d <= TTC_M).slice(0, SHOW), buses = sc ? sc.buses.sort(byDist) : [], close = buses.filter(b => b.d <= VERIFY_M);
   const fleet = sc ? sc.cars : [];
   await fillHeadings([...top, ...close]).catch(() => {}); keepTrack();
   await Promise.all([describeStreetcars(pos, top.filter(v => v.kind === "sc"), fleet), describeStreetcars(pos, close, fleet)].map(p => p.catch(() => {})));
   const reach = Math.max(top.length ? top[top.length - 1].d * 1.2 : 0, 500); // replacement buses this near are counted in the status line
-  return { pos, top, ctx: all.slice(SHOW), close, meta: { busesNear: buses.filter(b => b.d <= reach).length, scDown: !sc, trDown: !tr } };
+  return { pos, top, close, meta: { busesNear: buses.filter(b => b.d <= reach).length, scDown: !sc, trDown: !tr } };
 }
 
 // ---- full-screen radar ----------------------------------------------------
@@ -1089,8 +1120,15 @@ const labelOf = v => String((v.kind === "train" ? v.line : v.branch || v.route) 
 const keyOf = v => v.kind === "train" ? null : v.kind + v.id;
 const isAway = v => v.approaching === false || !!(v.turn && v.turn.beforeYou); // moving away, or turns back before reaching you: drawn hollow
 
-const safeEl = Object.assign(document.createElement("div"), { style: "position:fixed;visibility:hidden;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)" });
+const safeEl = Object.assign(document.createElement("div"), { style: "position:fixed;visibility:hidden;padding:var(--st) 0 var(--sb)" });
 document.body.appendChild(safeEl);
+// On recent iOS a page opened from its Home Screen icon can come up short by the height of the status bar, with a strip at the bottom it
+// can't draw in (WebKit bug 313800). The home indicator is down there, so the page needn't leave room for it as well.
+function fitScreen() {
+  const short = navigator.standalone && innerHeight > innerWidth && screen.height - innerHeight > 30 && parseFloat(getComputedStyle(safeEl).paddingTop) > 30;
+  if (short) document.documentElement.style.setProperty("--sb", "4px"); else document.documentElement.style.removeProperty("--sb");
+}
+fitScreen();
 
 function geom() {
   const w = innerWidth, h = innerHeight, cs = getComputedStyle(safeEl);
@@ -1137,9 +1175,9 @@ let view = null; // { G: screen geometry, items: the markers, sc: the scale, rin
 // a point of the north-up picture → where it is on screen at the heading the radar is drawn at
 const turned = (x, y) => { const a = -dispH * rad, c = Math.cos(a), s = Math.sin(a); return [x * c - y * s, x * s + y * c]; };
 
-// Scale: fit all 5 nearest on screen, never zoomed in past ~150 m to the nearest edge. North-up fits the screen's
+// Scale: fit all 5 nearest on screen (with no streetcar or subway in range, the GO station offered instead), never zoomed in past ~150 m to the nearest edge. North-up fits the screen's
 // rectangle; turning with the phone fits a circle, since any of them can swing to the side.
-function fitScale(G, pos, top) {
+function fitScale(G, pos, top, stns = []) { // stns: how far GO stations are that should be told apart from "0 m" too
   const span = Math.max(24, Math.min(G.hw, G.hTop, G.hBot) - R0), R = Math.max(R0 + 24, Math.min(G.w / 2 - 24, G.hTop, G.hBot));
   const open = G.hw; // a ring up to this size always shows somewhere: at least straight left and right of the button
   const far = top.map(v => { // [metres away, px of screen toward it]
@@ -1154,23 +1192,26 @@ function fitScale(G, pos, top) {
   // True to scale unless that would press a vehicle 40 m or more away against the "0 m" ring.
   const sc = { p: 1, S: fitS(1) };
   for (const q of [0.85, 0.7, 0.6, 0.5]) {
-    if (!far.some(([d]) => d >= 40 && radiusOf(sc, d) - R0 < 12)) break;
+    if (![...far.map(f => f[0]), ...stns].some(d => d >= 40 && radiusOf(sc, d) - R0 < 12)) break;
     sc.p = q; sc.S = fitS(q);
   }
   return sc;
 }
-// Rings (metres): the button's own ring is 0 m (you); the rest are at round distances, at least 30 px apart.
+// Rings (metres): the button's own ring is 0 m (you); the rest are at round distances, at least 40 px apart, out to
+// EDGE_M: nothing further off is ever shown, so neither is a scale for it.
+const EDGE_M = 60e3;
 function ringMarks(G, sc) {
   const marks = [0];
   if (sc.p === 1) {
-    const step = NICE.find(n => n * sc.S >= 30) || NICE[NICE.length - 1];
-    for (let k = 1; radiusOf(sc, k * step) < G.diag; k++) marks.push(k * step);
+    const step = NICE.find(n => n * sc.S >= 40) || NICE[NICE.length - 1];
+    for (let k = 1; k * step <= EDGE_M && radiusOf(sc, k * step) < G.diag; k++) marks.push(k * step);
   } else {
     let prev = R0;
-    for (const m of RING_M) { const r = radiusOf(sc, m); if (r >= G.diag) break; if (r - prev >= 30) { marks.push(m); prev = r; } }
+    for (const m of RING_M) { const r = radiusOf(sc, m); if (r >= G.diag) break; if (r - prev >= 40) { marks.push(m); prev = r; } }
   }
   return marks;
 }
+const FAR_M = 3000; // further than you'd walk
 // A marker's picture. Coming toward you: solid dot with a glow · moving away: hollow ring, outlined arrow, grey label ·
 // short turn: dashed amber ring + ↩ (hollow too if it turns back before your stop) · replacement bus: grey ✕ square.
 function blipHTML(it) {
@@ -1222,7 +1263,8 @@ function render(animate) {
     view = { G, items: [], rings: [] }; place(); return;
   }
 
-  const { pos, top, ctx, close } = last, sc = fitScale(G, pos, top);
+  const { pos, top, close, go, stns = [] } = last, far = top.length ? top[top.length - 1].d : 0;
+  const sc = fitScale(G, pos, top.length ? top : go ? [go] : [], stns.slice(0, 3).map(v => v.d).filter(d => d >= 300 && d < far));
   for (const m of ringMarks(G, sc)) {
     const r = radiusOf(sc, m);
     g += `<circle class="ring${m ? "" : " zero"}" r="${r.toFixed(2)}" data-m="${m}"/>`; // (to 0.01 px: zoomed far out, 0.1 px is over half a metre)
@@ -1234,16 +1276,18 @@ function render(animate) {
     const r = radiusOf(sc, pos.acc);
     g += `<circle class="acc" r="${r.toFixed(1)}"/>` + (r + 16 < G.hBot ? `<text class="acclbl" text-anchor="middle" y="${(r + 13).toFixed(1)}">you: ±${fmtAcc(pos.acc)}</text>` : "");
   }
-  for (const v of ctx) { // everything beyond the 5 nearest: faint dots
-    const [x, y] = project(pos, v, sc);
-    if (Math.hypot(x, y) <= G.diag) rot += `<circle class="ctx" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="${colorOf(v)}"/>`;
-  }
   // markers: the 5 nearest + replacement buses right around you (grey, so the vehicle in front of you is never just missing)
-  const items = [...top.map((v, i) => ({ v, attr: `data-i="${i}"` })), ...close.map((v, i) => ({ v, attr: `data-b="${i}"` })),
-    ...(last.stns || []).slice(0, 3).filter(v => radiusOf(sc, v.d) <= G.hw).map((v, i) => ({ v, attr: `data-s="${i}"` }))]; // …and GO stations close enough to be in view
+  // …and GO stations close enough to be in view, the one offered first
+  const items = [], inView = [go, ...stns.slice(0, 3).filter(v => v !== go)].filter(v => v && (radiusOf(sc, v.d) <= G.hw || (v === go && !top.length)));
+  for (const it of [...top.map((v, i) => ({ v, attr: `data-i="${i}"` })), ...close.map((v, i) => ({ v, attr: `data-b="${i}"` })), ...inView.map(v => ({ v, attr: `data-s="${stns.indexOf(v)}"` }))]) {
+    [it.x0, it.y0] = project(pos, it.v, sc);
+    // Further off than you'd walk, markers that would land on one another tell you nothing: the nearest stands for them all.
+    const on = it.v.d > FAR_M && items.find(o => Math.hypot(o.x0 - it.x0, o.y0 - it.y0) < 24);
+    if (!on) items.push(it); else if (it.v.kind !== "go" && on.v.kind !== "go") on.more = (on.more || 0) + 1;
+  }
   items.forEach((it, n) => {
-    it.n = n; [it.x0, it.y0] = project(pos, it.v, sc);
-    it.base = it.v.kind === "bus" ? "bus" : it.v.kind === "go" ? goName(it.v) : labelOf(it.v); it.dist = (it.v.kind === "train" ? "~" : "") + fmtDist(it.v.d);
+    it.n = n;
+    it.base = it.v.kind === "bus" ? "bus" : it.v.kind === "go" ? goName(it.v) : labelOf(it.v); it.dist = (it.v.kind === "train" ? "~" : "") + fmtDist(it.v.d) + (it.more ? ` +${it.more}` : "");
     it.lw = it.base.length * 8.8 + (it.v.turn ? 14 : it.v.noTrip ? 8 : 0) + 5 + it.dist.length * 6.2; // label width, roughly
   });
   const blips = [...items].reverse().map(blipHTML).join(""); // buses drawn under, nearest on top
@@ -1264,7 +1308,6 @@ const SWEEP_MS = 1600;                                          // one turn of t
 const CALM = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let sweepAnim = null, sweepOff = 0, reveal = null;
 const clockAngle = (x, y) => (Math.atan2(x, -y) / rad + 360) % 360; // on screen, clockwise from straight up
-const ctxAt = n => turned(+n.getAttribute("cx"), +n.getAttribute("cy")); // where a faint dot is on screen now
 const sweepPhase = () => ((document.timeline.currentTime - sweepAnim.startTime) % SWEEP_MS + SWEEP_MS) % SWEEP_MS / SWEEP_MS * 360;
 function sweepStart() {
   if (CALM) return;
@@ -1294,10 +1337,6 @@ function ghostsOf() { // the last ping's dots, where they are on screen now, to 
     el.setAttribute("class", el.getAttribute("class").replace(/\bblip\b/, "gh"));
     out.push({ html: el.outerHTML, a: clockAngle(it.x, it.y) });
   }
-  document.querySelectorAll("#rot .ctx").forEach(n => {
-    const [x, y] = ctxAt(n);
-    out.push({ html: `<circle class="ctx" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="${n.getAttribute("fill")}"/>`, a: clockAngle(x, y) });
-  });
   return out;
 }
 const lineReaches = a => ((a - reveal.phi + 360) % 360) / 360 * SWEEP_MS; // ms after the reveal began that the line is at angle a
@@ -1307,7 +1346,6 @@ function sweepReveal(svg, items) {
     an.startTime = reveal.t; // on the line's clock; also keeps a re-render mid-sweep in step
   };
   items.forEach(it => run(it.el, [0, 1], lineReaches(clockAngle(it.x, it.y))));
-  svg.querySelectorAll("#rot .ctx").forEach(n => run(n, [0, 1], lineReaches(clockAngle(...ctxAt(n)))));
   const old = svg.querySelectorAll("#ghosts > *");
   reveal.ghosts.forEach((gh, k) => old[k] && run(old[k], [1, 0], lineReaches(gh.a)));
 }
@@ -1400,7 +1438,7 @@ function place() {
     near.forEach(it => { it.a = a0 + it.u; });
   }
   near.forEach(it => { it.a = slide(it.r, it.a); it.x = it.r * Math.cos(it.a); it.y = it.r * Math.sin(it.a); it.rim = true; });
-  // labels go right, except on the left of the button's rim or against the right edge; bunched ones are stacked
+  // labels go right, except on the left of the button's rim, against the right edge or over another marker; bunched ones are stacked
   const boxes = [], open = b => b.x0 > -G.w / 2 + 2 && b.x1 < G.w / 2 - 2 && !boxes.some(o => b.x0 < o.x1 + 4 && b.x1 > o.x0 - 4 && Math.abs(o.y - b.y) < 15)
     && !items.some(o => o.x > b.x0 - 12 && o.x < b.x1 + 12 && Math.abs(o.y - (b.y - 5)) < 16) && Math.hypot(Math.max(b.x0, Math.min(0, b.x1)), b.y - 5) > R0 - 8;
   items.forEach(it => {
@@ -1411,6 +1449,8 @@ function place() {
       return;
     }
     it.left = (it.rim && it.x < -8) || it.x + 14 + it.lw > G.w / 2 - 4;
+    const clear = l => open({ x0: l ? it.x - 14 - it.lw : it.x + 14, x1: l ? it.x - 14 : it.x + 14 + it.lw, y: it.y + 5 });
+    if (!clear(it.left) && clear(!it.left)) it.left = !it.left; // (not over a neighbour's dot)
     const x0 = it.left ? it.x - 14 - it.lw : it.x + 14, x1 = x0 + it.lw;
     const up = it.y > 0 ? -15 : 15; // stack toward the middle of the screen, away from the status and legend lines
     let dy = 5; while (boxes.some(b => x0 < b.x1 + 4 && x1 > b.x0 - 4 && Math.abs(b.y - (it.y + dy)) < 15)) dy += up;
@@ -1567,7 +1607,7 @@ function updateDirections() { // the arrow and the sketch point where the radar 
 const LEGEND = `<span class="lg"><i class="on"></i><b>coming</b><i class="off"></i><b>moving away</b></span>`;
 const LEGEND_TURN = `<span class="lg"><i class="st"></i><b>short turn</b></span>`;
 function setHint() {
-  setHTML($("#hint"), !last ? "" : !last.top.length ? "Nothing found nearby"
+  setHTML($("#hint"), !last ? "" : !last.top.length ? (last.meta.scDown || last.meta.trDown ? "Nothing found nearby" : last.stns.length ? `No streetcar or subway within ${TTC_M / 1000} km` : "No train within about an hour's drive")
     : compassWaiting() ? "Tap anywhere to turn on the compass"
     : last.top.some(v => v.turn) ? LEGEND + LEGEND_TURN // no room for the tip on one line
     : LEGEND + (disk.get("tapped") ? "" : "· tap a dot for details"));
@@ -1985,7 +2025,7 @@ $("#ride").addEventListener("click", () => { if (ride) { $("#info").hidden = tru
 $("#go").addEventListener("click", () => { $("#info").hidden = true; feel({ selection: true }); select(last.go); });
 setInterval(() => { // trains leave: the times move on while the page stays open
   if (document.visibilityState !== "visible" || !last || !goT || reveal) return;
-  if (sel && sel.kind === "go") redraw(); else { const was = $("#go").hidden; drawGo(); if (was !== $("#go").hidden) render(false); }
+  if (sel && sel.kind === "go") redraw(); else { const was = last.go; drawGo(); if (was !== last.go) render(false); }
 }, 20e3);
 $("#info").addEventListener("click", e => { if (e.target.closest("[data-close]")) $("#info").hidden = true; });
 $("#infoBtn").addEventListener("click", () => {
@@ -2006,7 +2046,7 @@ $("#compassBtn").addEventListener("click", e => {
   }
   updateCompassUI(); redraw(); kick();
 });
-addEventListener("resize", () => render(false));
+addEventListener("resize", () => { fitScreen(); render(false); });
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") { noTaps(); clearTimeout(lookT); lookT = 0; return watchStop(); } // no GPS, no taps, while you're not looking
   if (ride && !looking) look();

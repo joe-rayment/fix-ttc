@@ -1346,8 +1346,8 @@ test("GO: the strip offers the nearest station with its next train, and the card
 test("GO: a nearer station with no train soon is passed over, and the card says so", async () => {
   const t = await phone(browser, { go: GO, now: SAT }), p = t.page; await replay(p, "king-spadina");
   await p.goto(`${site.url}?lat=43.6362&lon=-79.4780&fixed`); await p.waitForFunction(() => last && !document.querySelector("#go").hidden, null, { timeout: 15000 });
-  assert.match(await strip(p), /^GO ?Exhibition 4\.8 km · sched\. 10:25 → Union$/, "Kipling is nearer but has no trains on Saturday");
-  await tapEl(p, "#go"); assert.match(await sheetText(p), /Kipling GO is nearer \(4\.7 km\), but has no train in the next 2 h\./);
+  assert.match(await strip(p), /^GO ?Exhibition ~15 min drive · sched\. 10:55 → Union$/, "you'd miss the 10:25; Kipling is nearer but has no trains on Saturday");
+  await tapEl(p, "#go"); assert.match(await sheetText(p), /about 15 min drive.*Kipling GO is nearer \(4\.7 km\), but has no train soon after you'd get there\. Trains from 10:34 am, when you could be there\./);
   assert.deepEqual(t.errors, []); await t.ctx.close();
 });
 
@@ -1383,11 +1383,72 @@ test("GO: a timetable that won't load, has run out or is old says so, and the ra
   await tapEl(old.page, "#go"); assert.match(await sheetText(old.page), /timetable of Dec 1\..*It's old: GO may have changed it since\./); await done(old);
 });
 
+// Out of town: what's worth showing is what you could get to. (Orillia, 34 km from Allandale Waterfront; the streetcars are 100 km off.)
+const OUT = { ...GO, stations: [...GO.stations, ["AD", "Allandale Waterfront GO", 44.374, -79.688, [6, 6]], ["OS", "Durham College Oshawa GO", 43.8708, -78.8848, [2, 3]]],
+  boards: [...GO.boards, [DEP(0, 1, 0, [hm(10, 40), hm(11, 20), hm(12, 20)], 0), DEP(0, 0, 0, [hm(11, 5)], 4)]] };
+const away = async (at, opts = {}) => { const t = await phone(browser, { go: OUT, now: SAT, ...opts }); Object.assign(t, await replay(t.page, "king-spadina")); await t.page.goto(`${site.url}?lat=${at[0]}&lon=${at[1]}&fixed`);
+  await t.page.waitForFunction(() => last && last.stns && !document.body.classList.contains("sweeping"), null, { timeout: 20000 }); return t; };
+const drawn = page => page.evaluate(() => ({ kinds: view.items.map(i => i.v.kind), off: view.items.map(i => Math.abs(Math.hypot(i.x, i.y) - radiusOf(view.sc, i.v.d))), r: view.items.map(i => Math.hypot(i.x, i.y)),
+  in: view.items.every(i => Math.abs(i.x) <= view.G.w / 2 - 13 && -i.y <= view.G.hTop + 5 && i.y <= view.G.yb + 1), rings: [...document.querySelectorAll("#radar .ring")].map(e => +e.dataset.m), hint: document.querySelector("#hint").textContent, status: document.querySelector("#status").textContent }));
+
+test("out of town: only the GO station is on the radar, at a scale that fits it, with the next train to Toronto you could reach by car", async () => {
+  const t = await away([44.608, -79.42], { ios: true }), p = t.page, a = await drawn(p);
+  assert.deepEqual(a.kinds, ["go"], "no streetcars from 100 km away, no second station behind the first");
+  assert.ok(a.in && a.off[0] < 0.5 && a.r[0] > 150, `on its ring, using the screen: ${a.r[0]}`);
+  assert.ok(Math.max(...a.rings) <= 60000 && a.rings.length >= 3, `rings stop at the edge of what's worth showing: ${a.rings}`);
+  assert.equal(a.hint, "No streetcar or subway within 15 km"); assert.doesNotMatch(a.status, /replacement/);
+  assert.match(await strip(p), /^GO ?Allandale ~45 min drive · sched\. 11:20 → Union$/, "not the 10:40, which you'd miss, nor the 11:05, which goes the other way");
+  await tapEl(p, "#go"); const card = await sheetText(p);
+  assert.match(card, /Allandale Waterfront GO.*You: 34 km SW · about 45 min drive Maps.*Trains from 11:03 am, when you could be there\..*11:20 am · 12:20 pm Lakeshore East → Union/);
+  assert.match(await p.$eval("#sheet a", x => x.href), /dirflg=d/); await closeCard(p);
+  await p.evaluate(() => setHeading(200)); await p.waitForTimeout(700); const b = await drawn(p); assert.ok(b.in && b.off[0] < 0.5, "and so when the radar turns"); assert.equal(Math.max(...b.rings), 60000, `zoomed out, with room for more rings: ${b.rings}`);
+  await done(t);
+});
+
+test("out of town: a station further than an hour's drive, or across the lake, isn't offered", async () => {
+  const none = await away([45.4215, -75.6972]), a = await drawn(none.page);
+  assert.deepEqual(a.kinds, []); assert.equal(a.hint, "No train within about an hour's drive"); assert.equal(await strip(none.page), ""); await done(none);
+  const lake = await away([43.255, -79.072]); // Niagara-on-the-Lake: Union is 50 km away over the water, 1 h 40 by road
+  assert.deepEqual(await lake.page.evaluate(() => last.stns.map(s => s.id)), []);
+  const min = await lake.page.evaluate(() => { const at = (lat, lon) => ({ lat, lon }), U = at(43.645, -79.381); return [driveMin(at(43.255, -79.072), U), driveMin(at(43.62, -79.38), U), driveMin(at(43.31, -79.8), U), driveMin(at(43.86, -78.83), U), driveMin(at(44.431, -79.153), at(44.374, -79.688))].map(Math.round); });
+  assert.ok(min[0] > 90, `round the lake: ${min[0]}`); assert.ok(min[1] < 15, "the islands aren't across it"); assert.ok(min[2] < 65 && min[3] < 65, `nor are Burlington and Oshawa: ${min}`); assert.ok(min[4] > 65, "Beaverton to Barrie goes round Lake Simcoe");
+  await done(lake);
+});
+
+test("far off, streetcars that would be drawn on top of one another are one marker that says how many more, and none is over 15 km away", async () => {
+  const t = await away([43.551, -79.585]), p = t.page; // Port Credit: the 507s are 6 to 10 km off
+  const m = await p.evaluate(() => { const it = view.items; let gap = Infinity; it.forEach((a, i) => it.slice(0, i).forEach(b => { gap = Math.min(gap, Math.hypot(a.x0 - b.x0, a.y0 - b.y0)); }));
+    return { gap, top: last.top.length, shown: it.filter(i => i.v.kind === "sc").length, more: it.reduce((s, i) => s + (i.more || 0), 0), said: it.filter(i => i.more).every(i => i.txt.textContent.endsWith(` +${i.more}`)) }; });
+  assert.ok(m.gap >= 24, `markers apart: ${m.gap}`); assert.ok(m.more > 0 && m.said); assert.equal(m.shown + m.more, m.top, "each of the nearest is counted"); t.missing = []; await done(t); // (their arrivals aren't in the recording)
+  const far = await away([43.513, -79.633]); // Clarkson: some 507s are within 15 km, most aren't
+  const d = await far.page.evaluate(() => last.top.map(v => v.d)); assert.ok(d.length && d.length < 5 && Math.max(...d) <= 15000, `${d}`); far.missing = []; await done(far);
+  const city = await open("king-spadina"); assert.ok(await city.page.evaluate(() => view.items.filter(i => i.v.kind === "sc").length === 5 && !view.items.some(i => i.more)), "within a walk, every one of the 5 is its own marker");
+  assert.equal(await city.page.$$eval("#rot circle", n => n.length), 0, "no unlabelled dots");
+  await city.page.evaluate(() => { const [a, b] = last.top; Object.assign(b, { lat: a.lat + 0.00005, lon: a.lon }); b.d = meters(last.pos, b); render(false); });
+  assert.equal(await city.page.evaluate(() => view.items.filter(i => i.v.kind === "sc").length), 5, "even with two nose to tail"); await done(city);
+});
+
+test("the strip never cuts off the time, on the smallest phone with the longest names", async () => {
+  const long = JSON.parse(JSON.stringify(OUT)); long.stations[3][1] = "Mount Pleasant Innovation District West GO"; long.boards[6] = [DEP(0, 1, 0, [hm(6, 37)], 0)]; long.names[0] = "Allandale Waterfront"; long.dates[1] = "20270110";
+  const t = await away([44.608, -79.42], { go: long, now: "2027-01-08T12:20:00-05:00", viewport: { width: 320, height: 568 } });
+  const b = await t.page.evaluate(() => { const g = document.querySelector("#go").getBoundingClientRect(), n = document.querySelector("#go .gn"), r = n.getBoundingClientRect(); return { in: r.left > g.left && r.right <= g.right, cut: n.scrollWidth - n.clientWidth, text: n.textContent }; });
+  assert.ok(b.in && b.cut <= 1, JSON.stringify(b)); assert.match(b.text, /^sched\. Sun 6:37 am/); await done(t);
+});
+
+test("opened from the Home Screen on an iPhone that leaves the page short: the strip it can't draw in isn't black, and nothing keeps clear of it twice", async () => {
+  const pad = async (standalone, height) => { const t = await phone(browser, { viewport: { width: 402, height } }), p = t.page; Object.assign(t, await replay(p, "king-spadina"));
+    await p.addInitScript(s => { Object.defineProperty(navigator, "standalone", { value: s }); Object.defineProperty(screen, "height", { value: 874 }); }, standalone);
+    const c = await t.ctx.newCDPSession(p); await c.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 62, bottom: 34 } }); await p.goto(site.url);
+    const r = await p.evaluate(() => ({ sb: getComputedStyle(safeEl).paddingBottom, bg: getComputedStyle(document.documentElement).backgroundColor })); await done(t); return r; };
+  const [short, full, tab] = await Promise.all([pad(true, 812), pad(true, 874), pad(false, 740)]);
+  assert.equal(short.bg, "rgb(6, 17, 13)"); assert.deepEqual([short.sb, full.sb, tab.sb], ["4px", "34px", "34px"]);
+});
+
 test("GO: the timetable that ships covers every station and line, and nothing in it points nowhere", () => {
   const T = JSON.parse(fs.readFileSync(path.join(SITE, "go-times.json"), "utf8"));
-  assert.ok(T.stations.length >= 25 && T.lines.length === 8 && T.dates.length >= 14);
-  for (const id of ["UN", "EX", "BL", "DA", "KP", "PA"]) assert.ok(T.stations.some(s => s[0] === id), id);
-  for (const [, , lat, lon, days] of T.stations) { assert.ok(lat > 43.5 && lat < 43.9 && lon > -79.7 && lon < -79); assert.equal(days.length, T.dates.length); assert.ok(days.every(d => T.boards[d])); }
+  assert.ok(T.stations.length >= 60 && T.lines.length === 8 && T.dates.length >= 14);
+  for (const id of ["UN", "EX", "BL", "DA", "KP", "PA", "AD", "HA", "KI", "OS", "NI"]) assert.ok(T.stations.some(s => s[0] === id), id);
+  for (const [, , lat, lon, days] of T.stations) { assert.ok(lat > 43 && lat < 44.5 && lon > -81.1 && lon < -78.8); assert.equal(days.length, T.dates.length); assert.ok(days.every(d => T.boards[d])); }
   for (const b of T.boards) for (const [l, , bus, gaps, who] of b) {
     assert.ok(T.lines[l] && gaps.length && gaps.every((g, i) => g >= 0 || !i)); const w = [].concat(who); assert.ok(w.every(k => T.names[k]) && (w.length === 1 || w.length === gaps.length));
     if (bus) assert.ok(w.every(k => /^\d+$/.test(T.names[k])), "a bus goes by its route number"); else assert.ok(w.every(k => !/^\d+$/.test(T.names[k])));

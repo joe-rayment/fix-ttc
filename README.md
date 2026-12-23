@@ -26,11 +26,12 @@ A card also says about how many have come to that stop, that way, in the last ho
 - **Something better** needs the feed recorded all day.
 
 ## GO Transit and UP Express (timetable, not live)
-A strip at the bottom names the nearest station with a train in the next two hours and its next train; stations close enough to be in view are green squares on the radar. Tap either for the next trains on each line. Covers the 26 GO stations in and just outside Toronto, and UP Express.
+A strip at the bottom names the nearest station with a train in the next two hours and its next train; stations close enough to be in view are green squares on the radar. Tap either for the next trains on each line. Covers every GO rail station and UP Express.
+- **Out of town.** A station up to about an hour's drive away is offered. Further than you'd walk, only trains you could get there in time for are listed; with no streetcar or subway in range, the strip gives the next one *to* Toronto. The drive is estimated on the phone (9 min plus 1 min per straight-line km, going round Lake Ontario and Lake Simcoe), so your location isn't sent anywhere. Against 86 real routes it's off by 8 min on average; it's too long along the 401 east of Oshawa.
 - **Not live.** Metrolinx's live feed needs a key. Until then this is GO's published timetable, marked as such, and no GO train is drawn on the radar or counted in the 5 nearest: nothing says where one really is. Delays, cancellations and last-minute buses don't show.
 - **Trains only.** In GO's data a train's trips and a bus's are on different routes, so a bus is never listed as a train. Swaps planned ahead are in the timetable.
 - **Lines on buses** are called out in amber: "No trains today", the buses running where the next train is over an hour off, and "Mostly buses today" when at least twice as many buses as trains leave Union. Which bus route does which line's job isn't in the data; it's worked out from the stations each one stops beside.
-- **Data.** `tools/build_go_times.py` packs Metrolinx's schedule files into `web/go-times.json` (7 KB on the wire, 70 days). The pipeline does it before every deploy and once a day; the copy in the repository is the fallback. A timetable over 3 weeks old, run out or not loaded says so. GitHub stops daily runs in a public repository after 60 days without activity: re-enable it in the Actions tab.
+- **Data.** `tools/build_go_times.py` packs Metrolinx's schedule files into `web/go-times.json` (17 KB on the wire, 70 days). The pipeline does it before every deploy and once a day; the copy in the repository is the fallback. A timetable over 3 weeks old, run out or not loaded says so. GitHub stops daily runs in a public repository after 60 days without activity: re-enable it in the Actions tab.
 - Data used in this product or service is provided with the permission of Metrolinx. Metrolinx makes no representations or warranties of any kind, express or implied, with respect to the Data and assumes no responsibility for the accuracy or currency of the data used in this product or service.
 
 ## Is this the right stop?
@@ -63,6 +64,7 @@ Leave it open (or open it) while riding. Once you've moved at vehicle speed (16 
 ## Distance and your location
 - **Ring labels are exact.** One rule turns a distance into a radius on screen, for rings and vehicles alike, so a ring's label is exactly how far away anything on it is. The ring round the PING button is you: **0 m**. Labels are never rounded (1250 m reads "1.25 km").
 - **Mostly to scale.** The radar is true to scale unless that would press a vehicle 40 m or more away against the 0 m ring (the five nearest are spread too far apart). Then the scale tightens with distance: the outer rings bunch up, the labels stay true.
+- **What's in range.** Streetcars and subways up to 15 km away (in Toronto only the far northeast corner is that far from a line); beyond that they'd be long gone before you got there. The scale fits what's shown, and rings stop at 60 km. Only the 5 nearest are drawn. More than 3 km off, ones that would land on top of each other share a marker: "507 4.4 km +2".
 - **Distance beats direction when there's no room.** A marker whose true direction is off-screen or under an open card moves round its own ring, never off it. Every marker's label also gives its distance.
 - **GPS only.** A phone's first answer to "where am I" is often a Wi-Fi/cell guess, ±35 m at best and sometimes a kilometre out. A ping waits up to 5 s for a GPS-grade fix (±20 m or better) and the status line shows what it got ("you ±5 m"). If it has to go ahead without one it says "rough location", draws a dashed amber circle of that size, and redoes the radar by itself when GPS arrives. After a ping the radar re-centres as the fix sharpens or you walk. A rougher reading of the same spot never replaces a sharper one.
 - **Real-Earth distances.** Metres are computed on the WGS84 ellipsoid (what GPS reports on), not a round Earth, which reads 0.3% short east–west in Toronto.
@@ -96,7 +98,7 @@ Locally: `npm test` (needs `npm ci && npx playwright install chromium` once), `n
 `ios/` gets location and compass from iOS directly, so nothing asks for permission after the first run and private browsing doesn't matter. It also has haptics: each marker taps as the radar line reaches it (crisp = coming toward you, soft = moving away, harder = nearer), and the vehicle right beside you gets iOS's "success" taps if it's a real streetcar, "warning" taps if it's a replacement bus. Setup and the full list: [ios/README.md](ios/README.md).
 
 ## Install on iPhone (web)
-1. Open https://joe-rayment.github.io/wheres-my-friggin-streetcar/ in **Safari** → Share → **Add to Home Screen**. Allow location.
+1. Open https://joe-rayment.github.io/wheres-my-friggin-streetcar/ in **Safari** → Share → **Add to Home Screen**. Allow location. (On some iOS versions a page opened from its icon can't draw in a strip along the bottom, [WebKit bug 313800](https://bugs.webkit.org/show_bug.cgi?id=313800); it's coloured to match.)
 2. Optional: Shortcuts app → new shortcut → *Open URLs* (the Pages URL) → assign to the Action Button / Lock Screen / Control Center.
 
 ### No location prompts: launch from a Shortcut
