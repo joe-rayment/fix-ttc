@@ -1229,14 +1229,14 @@ test("a streetcar's card says how many really came to that stop in the last hour
   assert.match(await carCard(p, "4401"), /Last hour here:/);
   const f = await freqOf(p), agos = await p.evaluate(() => freqs.get(freqKey(sel)).agos);
   const steps = [2, down.length - king + 2, down.length - king + up.length + king - 1].map(n => n * 2); // stops gone since yours × 2 min
-  const want = steps.filter(m => m <= 60);
-  if (/King/.test(at510[run510("510_0_KGUS")[0]].title)) want.push(4); // (its first stop is yours: it did leave from it)
+  const SLOW = 1.15, want = steps.map(m => m * SLOW).filter(m => m <= 60); // (TTC's travel times are that much too short)
+  if (/King/.test(at510[run510("510_0_KGUS")[0]].title)) want.push(4 * SLOW); // (its first stop is yours: it did leave from it)
   want.sort((a, b) => a - b);
   assert.equal(agos.length, want.length, `${agos} vs ${want}`);
   agos.forEach((a, i) => assert.ok(Math.abs(a - want[i]) <= 1.5, `${agos} vs ${want}`));
   assert.equal(f.bars, want.length);
   const gap = Math.max(...agos.map((a, i) => a - (i ? agos[i - 1] : 0)), 60 - agos[agos.length - 1]);
-  assert.equal(f.text, `Last hour here: ~${want.length} streetcars one every ~${Math.round(60 / want.length)} min · longest gap ~${Math.round(gap)} min 1 h agonow`.replace("one every", "one every"));
+  assert.equal(f.text, `Last hour here: ~${want.length} streetcars one every ~${Math.round(60 / want.length)} min · longest gap ~${Math.round(gap)} min 1 h agonow`);
   // asked about once: closing and reopening the card within a minute doesn't ask again
   const n = t.asked.length; await carCard(p, "4401"); await p.waitForTimeout(300); assert.equal(t.asked.length, n);
   assert.deepEqual(t.errors, []); await t.ctx.close();
@@ -1260,16 +1260,37 @@ test("the last hour leaves out cars that turned back before reaching the stop, a
 });
 
 test("a train's card says how many trains came to that station in the last hour: each is as far down the line as it is long ago", async () => {
-  // Line 1 both ways, a train every 5 min all along it, by what every platform says is next
+  // Line 1 both ways, a train every 5 min of run time all along it, by what every platform says is next: 6¼ real minutes (TRAIN_SLOW), so 9 or 10 an hour. TTC's minutes are whole, so one either way
   const rail = {}; new Function("window", fs.readFileSync(path.join(__dirname, "..", "web", "rail-lines.js"), "utf8"))(rail);
   const due = {}; for (const seq of rail.RAIL_LINES["1"].dirs) { let t = 0; for (const [code, , , , m] of seq) { t += m; due[code] = [0, 1, 2].map(k => Math.floor(t % 5 + 5 * k)).filter(m => t - m >= 0); } }
   const answer = url => { const c = url.split("/").pop(); return due[c] && [{ line: "1", direction: "0", nextTrains: due[c].join(", "), directionText: "Northbound to Finch", stopCode: c }]; };
   const t = await open("queen-yonge", { answer }), p = t.page;
   const i = await p.evaluate(() => last.top.findIndex(v => v.kind === "train" && v.line === "1")); assert.ok(i >= 0);
   await p.evaluate(i => select(last.top[i]), i);
-  const f = await freqOf(p); assert.match(f.text, /^Last hour here: ~1[123] trains one every ~5 min · longest gap ~[5-9] min/);
-  assert.ok(f.bars >= 11 && f.bars <= 13, f.text);
+  const f = await freqOf(p); assert.match(f.text, /^Last hour here: ~(8|9|10|11) trains one every ~[5-8] min · longest gap ~([6-9]|1[0-2]) min/);
+  assert.ok(Math.abs(f.bars - 9.6) < 2, f.text);
   assert.deepEqual(t.errors, []); await t.ctx.close();
+});
+
+test("the last hour isn't guessed at when TTC has the route's cars on no trip, or they're going round the stop another way", async () => {
+  const down = run510("510_0_510A"), up = run510("510_1_510A"), king = down.findIndex(t => /King/.test(at510[t].title));
+  const base = [["4401", "510_0_510A", down[king - 1]], ["4402", "510_0_510A", down[king + 6]], ["4403", "510_1_510A", up[2]]];
+  let t = await open("king-spadina", { edit: only510([...base, ["4405", "", down[king + 4]], ["4406", "", up[4]]], at510) }), p = t.page;
+  await carCard(p, "4401"); let f = await freqOf(p);
+  assert.match(f.text, /^Last hour here: can't tell\. TTC has 2 of the 510's 5 cars on no trip right now/); assert.equal(f.bars, 0);
+  assert.deepEqual(t.errors, []); await t.ctx.close();
+  // one goes by on a street 400 m to the west, and none is on Spadina near the stop
+  const cars = [["4401", "510_0_510A", down[king - 1]], ...base.slice(1)], s = at510[down[king]];
+  const edit = near => (url, j) => { const r = only510(cars, at510)(url, j); if (!r) return; const v = r.vehicle;
+    v.push({ ...v[0], id: "4407", lat: String(+s.lat + 0.001), lon: String(+s.lon - 0.005) });
+    if (!near) v[0] = { ...v[0], lat: String(+s.lat + 0.0045), lon: String(+s.lon - 0.0017) }; return r; };
+  for (const near of [false, true]) {
+    t = await open("king-spadina", { edit: edit(near) }); p = t.page;
+    await carCard(p, "4401"); f = await freqOf(p);
+    if (near) assert.match(f.text, /^Last hour here: (~\d|no )/, "one that's still coming to the stop: it isn't cut off");
+    else assert.match(f.text, /^Last hour here: can't tell\. A 510 is off the route around here right now, and none is on it\./);
+    assert.deepEqual(t.errors, []); await t.ctx.close();
+  }
 });
 
 test("the last hour: the card keeps its size while it's worked out, says when it can't be, and a replacement bus's card has none", async () => {
@@ -1277,7 +1298,7 @@ test("the last hour: the card keeps its size while it's worked out, says when it
   const t = await open("king-spadina", { device: "iPhone SE", slow: url => many(url) ? 500 : 0, answer: url => many(url) && down ? null : undefined }), p = t.page;
   const id = await p.evaluate(() => last.top.find(v => v.kind === "sc" && v.stop).id), size = () => p.$eval("#sheet", el => el.scrollHeight);
   assert.match(await carCard(p, id), /Last hour here: working it out…/); const h = await size();
-  assert.match((await freqOf(p)).text, /couldn't work it out Tap the dot to try again\./); assert.equal(await size(), h);
+  assert.match((await freqOf(p)).text, /TTC didn't answer Tap the dot to try again\./); assert.equal(await size(), h);
   down = false; assert.match(await carCard(p, id), /working it out|streetcar/);
   await p.waitForFunction(() => /~\d+ streetcar|no streetcars/.test(document.querySelector("#sheet .freq").textContent), null, { timeout: 8000 });
   assert.equal(await size(), h, "same height with the answer in");

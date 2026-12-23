@@ -16,6 +16,14 @@ Every card names the stop nearest you on that vehicle's own trip pattern (for a 
 - **the vehicle's**, measured along the route from stop to stop, not in a straight line: a Line 1 train at Osgoode bound for Finch is 640 m from Queen station but 1.7 km of track away, round by Union. It reads "from the stop" while the vehicle has yet to reach it, "past the stop" after, "at the stop" within 25 m (a train: when it's due now). When the track is much the longer way the card says "along the route".
 - **yours**, in a straight line. Within 150 m it's to the metre with GPS's own accuracy beside it ("44 m W · ±5 m"); farther, an arrow that turns with the phone, the walking time and a Maps link.
 
+## Last hour at the stop
+A card also says about how many have come to that stop, that way, in the last hour, how often, and the longest gap. It isn't the timetable, and it's an estimate: TTC publishes where every car is now, not where it was.
+- **How.** Whatever passed the stop is somewhere further along now, so where each car is says how long ago it came by. The time from the stop to there is taken from TTC's live predictions (streetcars) or the line's run times (trains), on to the end of the line and back round.
+- **Both are optimistic.** Against a two-hour recording, streetcars took 1.15 times as long as predicted, on nearly every route, and a train listed as "m min" left after about 1.25 × (m + ½). The estimate corrects for that.
+- **How good.** On that recording (22 December 2026, 10:00–12:00), against what really passed: streetcars within one of the true count 82% of the time and within two 95% (790 checks, 7 an hour on average); Line 1 and 2 trains within two 86% and within three 94% (50 checks, 15 an hour). Lines 4, 5 and 6 haven't been checked.
+- **When it can't be told** it says so: more than a third of the route's cars on no trip, or a car seen off the route by that stop and none on it.
+- **Something better** needs the feed recorded all day. [TransSee](https://www.transsee.ca) keeps such a history, but not as an API anyone may use, so it isn't used here.
+
 ## Is this the right stop?
 Stops move when routes change, and the signs don't always keep up. The card stacks up what can be known:
 - **Which pole.** The stop's number (`stopId`, printed on the pole's sign) and its corner: "north side of King, past the intersection". TTC names a stop for its street, the cross street and the side of the cross street it's on; with the way cars pass it (from the stops before and after on that trip) that says whether they stop before or past the intersection. All 36 opposite-side pairs in the streetcar network's stop list agree with that reading of the names.
