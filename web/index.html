@@ -73,6 +73,15 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 #ride .rt>span{display:block}
 #ride .ok{color:var(--sonar)}
 #ride .warn{color:var(--warn);font-weight:600}
+#go{position:absolute;left:10px;right:10px;bottom:calc(var(--sb) + 10px);max-width:480px;height:36px;margin:0 auto;display:flex;align-items:center;gap:8px;
+  padding:0 12px 0 6px;border-radius:12px;border:1px solid var(--rule);background:var(--sheet);color:var(--muted);font:inherit;font-size:13.5px;text-align:left;cursor:pointer}
+#go[hidden],.sheet-open #go,.riding #go{display:none}
+#go .gt{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#go b{color:var(--ink);font-weight:600}
+@media (min-height:481px){.going #hint{bottom:calc(var(--sb) + 54px)}}
+@media (max-height:480px){#go{display:none}} /* a phone on its side: the radar needs the height */
+.gob{flex:none;padding:3px 6px;border-radius:6px;background:#00853e;color:#fff;font-weight:800;font-size:12px;letter-spacing:.02em;line-height:1.2}
+.gob.up{background:#0075d2}
 .lg i{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 5px 0 0;vertical-align:-.5px}
 .lg .on{background:var(--ink);box-shadow:0 0 0 3px #e8f3ee33}
 .lg .off{border:2px solid var(--ink);width:10px;height:10px;opacity:.85}
@@ -98,6 +107,8 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 .bliplbl .stl{fill:var(--warn)}
 .bliplbl .ntl{fill:var(--muted)}
 .buslbl{fill:#a9b8b2;font-size:12px;font-weight:700}
+.gomark{fill:#9fd8b8;font:800 10.5px -apple-system,system-ui,sans-serif}
+.golbl{fill:#9fd8b8;font-size:12px;font-weight:700}
 .away .bliplbl{fill:#9fb3ab;font-weight:600}
 
 .sheet{position:absolute;left:10px;right:10px;bottom:calc(var(--sb) + 10px);max-width:480px;margin:0 auto;
@@ -151,7 +162,14 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 .freq .bar{position:relative;height:12px;margin:6px 1px 0;border-bottom:1px solid #38e39a55}
 .freq .bar i{position:absolute;bottom:0;width:3px;height:11px;margin-left:-1.5px;border-radius:2px 2px 0 0;background:var(--sonar)}
 .freq .ends{display:flex;justify-content:space-between;font-size:11.5px;line-height:1.3}
-@media (max-width:350px){.freq{margin-top:6px;padding-top:5px;font-size:13px}.freq .bar,.freq .ends{display:none}} /* room for the radar comes first */
+@media (max-width:350px){.gorow .tm span:nth-of-type(2){display:none}.freq{margin-top:6px;padding-top:5px;font-size:13px}.freq .bar,.freq .ends{display:none}} /* room for the radar comes first */
+.gorow{display:flex;gap:10px;padding:7px 0;border-top:1px solid #ffffff12;font-size:14px;line-height:1.35;color:var(--muted)}
+.gorow>i{flex:none;width:5px;border-radius:3px;box-shadow:0 0 0 1px #ffffff2e}
+.gorow>div{flex:1;min-width:0}
+.gorow b{color:var(--ink);font-weight:600}
+.gorow .tm{float:right;margin-left:10px;color:var(--ink);white-space:nowrap}
+.gorow .tm b{font-weight:700}
+.gorow .no{display:block;color:var(--warn)}
 .dirn .arw{fill:var(--sonar)}
 .dirn .chk{fill:none;stroke:var(--sonar);stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
 .dirn .txt{flex:1;min-width:0}
@@ -176,6 +194,7 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
   <button id="infoBtn" type="button" aria-label="About">i</button></div>
 <div id="hint"></div>
 <button id="ride" type="button" aria-live="polite" hidden></button>
+<button id="go" type="button" hidden></button>
 
 <section id="sheet" class="sheet" hidden aria-live="polite"></section>
 <section id="info" class="sheet" hidden>
@@ -220,6 +239,13 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
     ~20–50 m when moving.</p>
   <p>Train positions are estimated from TTC's next-train times (marked ~).
     Data © Toronto Transit Commission.</p>
+  <p>GO and UP Express: the strip at the bottom is the nearest station with a train in the next two hours; stations in view are
+    drawn as green squares. Tap for its next trains. This is GO's <b>published timetable, not live</b>, so no GO train is drawn on the
+    radar, and a delay, a cancellation or a last-minute bus won't show. Buses already planned in place of trains do: they're
+    never listed as trains, and an amber ✕ says when a line is running buses instead.
+    Data used in this product or service is provided with the permission of Metrolinx. Metrolinx makes no representations or
+    warranties of any kind, express or implied, with respect to the Data and assumes no responsibility for the accuracy or currency
+    of the data used in this product or service.</p>
   <p id="feel" hidden>In the app, each dot taps as the radar line reaches it: crisp if it's coming toward you, soft if it's moving
     away, harder the nearer it is. The vehicle right beside you has its own pattern: iOS's “success” taps if it's a real
     streetcar, its “warning” taps if it's a replacement bus. Taps follow iOS's System Haptics setting.</p>
@@ -427,8 +453,8 @@ function refine() {
   if (wait > 0) { refineT = setTimeout(refine, wait); return; }
   recentred = Date.now();
   const pos = last.pos = fixPos();
-  for (const v of [...last.top, ...last.ctx, ...last.close]) v.d = meters(pos, v);
-  last.top.sort(byDist); last.close.sort(byDist);
+  for (const v of [...last.top, ...last.ctx, ...last.close, ...last.stns]) v.d = meters(pos, v);
+  last.top.sort(byDist); last.close.sort(byDist); last.stns.sort(byDist);
   redraw(); showStatus(); showWhere();
 }
 window.railNative = {
@@ -939,6 +965,100 @@ function freqHTML(v) {
     <div class="bar">${(Array.isArray(agos) ? agos : []).map(a => `<i style="left:${(100 - a / HOUR * 100).toFixed(1)}%"></i>`).join("")}</div><div class="ends"><span>1 h ago</span><span>now</span></div></div>`;
 }
 
+// ---- GO Transit and UP Express: the published timetable -----------------------
+// Not live: Metrolinx's live feed needs a key. go-times.json (tools/build_go_times.py, rebuilt with every deploy and once a day)
+// has when trains leave each station in and just outside Toronto, per date, and when GO's buses that do a line's job leave from
+// beside it. Only what runs on rails is listed as a train.
+const GO_SOON = 120;    // min: the station offered is the nearest with a train this soon…
+const GO_REACH = 5000;  // m: …unless that's further than this: then just the nearest
+const GO_GAP = 60;      // …and buses are mentioned where the next train is further off than this
+const GO_OLD_DAYS = 21; // a timetable this old says so
+const GO_DAY_MS = 864e5, GO_NIGHT = 240; // trains up to 4 a.m. belong to the night before
+let goT = null, goAt = 0, goDown = false;
+async function goLoad() { // kept for the visit, fetched again every few hours
+  if (Date.now() - goAt < 4 * 3600e3) return;
+  goAt = Date.now();
+  try {
+    const r = await fetch("go-times.json", { cache: "no-cache" }); if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    goT = await r.json(); goDown = false;
+  } catch { goDown = !goT; goAt = Date.now() - 3.9 * 3600e3; }
+  if (last) {
+    goPlace(last); if (sel && sel.kind === "go") sel = last.stns.find(st => st.id === sel.id) || null;
+    redraw(); showStatus();
+  }
+}
+function goNow() { // Toronto's date (as UTC midnight, ms) and minutes past midnight there
+  const f = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date()).map(x => [x.type, +x.value]));
+  return { day: Date.UTC(f.year, f.month - 1, f.day), min: f.hour * 60 + f.minute };
+}
+const goDate = (day, k) => goT.dates.indexOf(new Date(day + k * GO_DAY_MS).toISOString().slice(0, 10).replace(/-/g, ""));
+const goToday = now => goDate(now.day, now.min < GO_NIGHT ? -1 : 0); // the service day under way
+function goPlace(found) { found.stns = goT ? goT.stations.map(([id, name, lat, lon, days]) => { const p = { kind: "go", id, name, lat, lon, days }; return { ...p, d: meters(found.pos, p) }; }).sort(byDist) : []; }
+// What leaves a station from now on: a row per line and direction, { L, to: toward Union?, trains, buses, over }, each departure
+// { t: minutes from today's midnight, who: where the train goes, or the bus's route }. ran: how many trains call here in this
+// service day, over: none of them still to come.
+function goBoard(st, now = goNow()) {
+  const rows = new Map(), tonight = (now.min < GO_NIGHT ? 0 : 1440) + GO_NIGHT;
+  for (let k = -1; k <= 7; k++) {
+    const i = goDate(now.day, k); if (i < 0) continue;
+    for (const [l, to, bus, gaps, who] of goT.boards[st.days[i]]) {
+      const key = l * 2 + (to ? 0 : 1); if (!rows.has(key)) rows.set(key, { l, L: goT.lines[l], to, trains: [], buses: [], ran: 0 });
+      const list = rows.get(key)[bus ? "buses" : "trains"]; let t = k * 1440;
+      if (!bus && i === goToday(now)) rows.get(key).ran = gaps.length;
+      gaps.forEach((g, n) => { t += g; if (t >= now.min) list.push({ t, who: goT.names[typeof who === "number" ? who : who[n]] }); });
+    }
+  }
+  const all = [...rows.entries()].sort((a, b) => a[0] - b[0]).map(r => r[1]);
+  for (const r of all) { r.trains.sort((a, b) => a.t - b.t); r.buses.sort((a, b) => a.t - b.t); r.over = !r.trains.length || r.trains[0].t >= tonight; }
+  return all;
+}
+const goNext = rows => rows.map(r => r.trains[0]).filter(Boolean).sort((a, b) => a.t - b.t)[0] || null;
+function goPick(now) { // the station to offer: the nearest you could soon leave from by train
+  for (const st of last.stns.filter(st => st.d <= GO_REACH)) { const n = goNext(goBoard(st, now)); if (n && n.t - now.min <= GO_SOON) return st; }
+  return last.stns[0];
+}
+const goHalf = t => ((t % 1440) + 1440) % 1440 < 720 ? "am" : "pm";
+const goClock = t => { const m = ((t % 1440) + 1440) % 1440; return `${Math.floor(m / 60) % 12 || 12}:${String(m % 60).padStart(2, "0")}`; };
+function goTime(t, now) { // "10:12 pm"; with its day once that's not today or tonight
+  const k = Math.floor(t / 1440), far = k > 1 || (k === 1 && t - 1440 >= GO_NIGHT);
+  return `${far ? (k === 1 ? "tomorrow " : new Date(now.day + k * GO_DAY_MS).toLocaleDateString("en-CA", { weekday: "short", timeZone: "UTC" }).replace(".", "") + " ") : ""}${goClock(t)} ${goHalf(t)}`;
+}
+const goTimes = (list, now) => list.map((d, i) => i && goHalf(d.t) === goHalf(list[i - 1].t) ? goClock(d.t) : goTime(d.t, now)); // am/pm said once
+const goBadge = st => `<span class="gob${st.id === "PA" ? " up" : ""}">${st.id === "PA" ? "UP" : "GO"}</span>`;
+const goShort = who => who.replace(/ (Station|Airport|GO Centre)$/, ""), goName = st => st.name.replace(/ (GO|Station|Airport)$/, "");
+function drawGo() { // the strip at the bottom
+  const el = $("#go"); let html = "";
+  if (last && last.stns && last.stns.length) {
+    const now = goNow(), st = last.go = goPick(now), n = goNext(goBoard(st, now));
+    if (goToday(now) >= 0) html = `${goBadge(st)}<span class="gt"><b>${esc(goName(st))}</b> ${fmtDist(st.d)} · ${n ? `sched. <b>${n.t - now.min < 720 ? goClock(n.t) : goTime(n.t, now)}</b> → ${esc(goShort(n.who))}` : "no trains this week"}</span>`;
+  }
+  setHTML(el, html); el.hidden = !html; document.body.classList.toggle("going", !!html);
+}
+function goCard(st) {
+  const now = goNow(), rows = goBoard(st, now), today = goToday(now), m = meters(last.pos, st), here = m <= 100, walk = Math.max(1, Math.round(m * 1.25 / 80));
+  const count = today >= 0 ? goT.counts[goT.union[today]] : [], told = new Set();
+  const list = rows.map(({ l, L, to, trains, buses, ran, over }) => {
+    const next = trains[0], bus = buses.filter(b => b.t - now.min <= GO_SOON && (!next || b.t < next.t)).slice(0, 2), [n, b] = count[l] || [0, 0];
+    const gap = !next || next.t - now.min > GO_GAP, no = [];
+    if (count.length && !n) no.push("No trains today."); else if (!ran) no.push("None stop here today."); else if (over) no.push(`No more trains ${now.min < GO_NIGHT || now.min >= 1080 ? "tonight" : "today"}.`);
+    if (gap && bus.length) no.push(`✕ Buses instead: ${goTimes(bus, now).join(", ")} (route ${[...new Set(bus.map(x => x.who))].join(", ")}).`);
+    if (n && b >= 2 * n && !told.has(l)) no.push(`Mostly buses today: ${n} train${n > 1 ? "s" : ""} and ${b} buses from Union.`);
+    told.add(l);
+    const show = over ? trains.slice(0, 1) : trains.filter(x => x.t < (now.min < GO_NIGHT ? 0 : 1440) + GO_NIGHT).slice(0, 3), times = goTimes(show, now);
+    return `<div class="gorow"><i style="background:${L[1]}"></i><div>${times.length ? `<span class="tm"><b>${times[0]}</b>${times.slice(1).map(x => `<span> · ${x}</span>`).join("")}</span>` : ""}
+      <b>${esc(L[0])}</b> →&nbsp;${esc(next ? goShort(next.who) : to ? "Union" : "outbound")}${no.length ? ` <span class="no">${no.join(" ")}</span>` : ""}</div></div>`;
+  }).join("");
+  const skipped = st === last.go && last.stns[0] !== st ? last.stns[0] : null, old = (Date.now() - Date.parse(goT.made)) / GO_DAY_MS > GO_OLD_DAYS;
+  return `${cardHead(goBadge(st), esc(st.name), "")}
+    <div class="sh-id"><span class="chip muted">Timetable, not live</span>${here ? ` <span class="chip ok">✓ At the station</span>` : ""}</div>
+    ${here ? "" : `<div class="dirn" data-brg="${bearing(last.pos, st).toFixed(1)}" data-d="${fmtDist(m)}" data-tail="${m < 3000 ? `${walk} min walk` : ""}">
+      <div class="row"><svg viewBox="-20 -20 40 40"><path class="arw" d="M0,-17 L12,11 L0,5 L-12,11 Z"/></svg>
+      <div class="txt"><span class="you"><i>You:</i> <u></u> <a href="https://maps.apple.com/?daddr=${st.lat},${st.lon}&dirflg=w" target="_blank" rel="noopener">Maps ↗</a></span>
+      ${skipped ? `<span>${esc(skipped.name)} is nearer (${fmtDist(skipped.d)}), but has no train in the next 2 h.</span>` : ""}</div></div></div>`}
+    <div style="margin-top:8px">${list || `<div class="gorow"><div>No trains in the next week.</div></div>`}</div>
+    <div class="sh-meta" style="margin-top:6px">From GO's timetable of ${new Date(goT.made).toLocaleDateString("en-CA", { month: "short", day: "numeric", timeZone: "UTC" })}. Delays, cancellations and last-minute buses don't show here.${old ? ` <span style="color:var(--warn)">It's old: GO may have changed it since.</span>` : ""}</div>`;
+}
+
 // ---- a ping's findings ------------------------------------------------------
 // Everything the radar shows for a position: the 5 nearest, the rest (drawn faint), replacement buses right by you.
 async function gather(pos, feed) {
@@ -986,6 +1106,7 @@ function geom() {
     botY = Math.min(botY, card.offsetTop - 30);
     cy = Math.min(h / 2, Math.max(st + 88, (topY + botY) / 2));
   }
+  botY -= $("#go").offsetHeight; // the GO strip, when it's showing, with the hint line above it
   // yb: lowest a marker's centre may sit (over the hint line when there's no card; clear of the card when there is)
   return { w, h, cy, diag: Math.hypot(w / 2, Math.max(cy, h - cy)), hw: w / 2 - 44, hTop: cy - topY, hBot: botY - cy,
     yb: botY - cy + (card.hidden && !strip ? 18 : 4) };
@@ -1053,6 +1174,10 @@ function ringMarks(G, sc) {
 // A marker's picture. Coming toward you: solid dot with a glow · moving away: hollow ring, outlined arrow, grey label ·
 // short turn: dashed amber ring + ↩ (hollow too if it turns back before your stop) · replacement bus: grey ✕ square.
 function blipHTML(it) {
+  const v0 = it.v; if (v0.kind === "go") return `<g class="blip go" ${it.attr} role="button" aria-label="${esc(v0.name)} timetable" data-n="${it.n}"><circle r="26" fill="transparent"/>${v0 === sel ? `<circle class="selring" r="18"/>` : ""}
+      <rect x="-13" y="-8.5" width="26" height="17" rx="4" fill="#06110d" stroke="#00a550" stroke-width="2"/>
+      <text class="gomark" text-anchor="middle" y="4">${v0.id === "PA" ? "UP" : "GO"}</text>
+      <text class="bliplbl golbl"><tspan>${esc(it.base)}</tspan><tspan class="dl" dx="5">${it.dist}</tspan></text></g>`;
   const v = it.v, at = `data-n="${it.n}"`, ring = v === sel ? `<circle class="selring" r="17"/>` : "";
   const lbl = (cls, mark) => `<text class="bliplbl${cls}"><tspan>${esc(it.base)}</tspan>${mark}<tspan class="dl" dx="5">${it.dist}</tspan></text>`;
   if (v.kind === "bus") return `<g class="blip bus" ${it.attr} role="button" aria-label="replacement bus details" ${at}><circle r="26" fill="transparent"/>${ring}
@@ -1114,17 +1239,18 @@ function render(animate) {
     if (Math.hypot(x, y) <= G.diag) rot += `<circle class="ctx" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="${colorOf(v)}"/>`;
   }
   // markers: the 5 nearest + replacement buses right around you (grey, so the vehicle in front of you is never just missing)
-  const items = [...top.map((v, i) => ({ v, attr: `data-i="${i}"` })), ...close.map((v, i) => ({ v, attr: `data-b="${i}"` }))];
+  const items = [...top.map((v, i) => ({ v, attr: `data-i="${i}"` })), ...close.map((v, i) => ({ v, attr: `data-b="${i}"` })),
+    ...(last.stns || []).slice(0, 3).filter(v => radiusOf(sc, v.d) <= G.hw).map((v, i) => ({ v, attr: `data-s="${i}"` }))]; // …and GO stations close enough to be in view
   items.forEach((it, n) => {
     it.n = n; [it.x0, it.y0] = project(pos, it.v, sc);
-    it.base = it.v.kind === "bus" ? "bus" : labelOf(it.v); it.dist = (it.v.kind === "train" ? "~" : "") + fmtDist(it.v.d);
+    it.base = it.v.kind === "bus" ? "bus" : it.v.kind === "go" ? goName(it.v) : labelOf(it.v); it.dist = (it.v.kind === "train" ? "~" : "") + fmtDist(it.v.d);
     it.lw = it.base.length * 8.8 + (it.v.turn ? 14 : it.v.noTrip ? 8 : 0) + 5 + it.dist.length * 6.2; // label width, roughly
   });
   const blips = [...items].reverse().map(blipHTML).join(""); // buses drawn under, nearest on top
   const ghosts = reveal ? `<g id="ghosts">${reveal.ghosts.map(gh => gh.html).join("")}</g>` : "";
   svg.innerHTML = g + `<g id="rot">${rot}</g>` + north + ghosts + blips;
   for (const it of items) {
-    it.el = svg.querySelector(`[data-n="${it.n}"]`); it.dir = it.el.querySelector(".dir"); it.txt = it.el.querySelector("text");
+    it.el = svg.querySelector(`[data-n="${it.n}"]`); it.dir = it.el.querySelector(".dir"); it.txt = it.el.querySelector(".bliplbl");
   }
   view = { G, items, sc, rings: [...svg.querySelectorAll(".ringlbl")].map(el => ({ el, r: +el.dataset.r, w: el.textContent.length * 6.4 + 4, deg: 0 })) };
   place();
@@ -1275,8 +1401,15 @@ function place() {
   }
   near.forEach(it => { it.a = slide(it.r, it.a); it.x = it.r * Math.cos(it.a); it.y = it.r * Math.sin(it.a); it.rim = true; });
   // labels go right, except on the left of the button's rim or against the right edge; bunched ones are stacked
-  const boxes = [];
+  const boxes = [], open = b => b.x0 > -G.w / 2 + 2 && b.x1 < G.w / 2 - 2 && !boxes.some(o => b.x0 < o.x1 + 4 && b.x1 > o.x0 - 4 && Math.abs(o.y - b.y) < 15)
+    && !items.some(o => o.x > b.x0 - 12 && o.x < b.x1 + 12 && Math.abs(o.y - (b.y - 5)) < 16) && Math.hypot(Math.max(b.x0, Math.min(0, b.x1)), b.y - 5) > R0 - 8;
   items.forEach(it => {
+    if (it.v.kind === "go") { // (they come last: every vehicle's label is placed by now)
+      const y = it.y + 5, side = [false, true].find(l => open({ x0: l ? it.x - 17 - it.lw : it.x + 17, x1: l ? it.x - 17 : it.x + 17 + it.lw, y }));
+      it.txt.style.display = side == null ? "none" : ""; it.left = !!side; it.ly = 5;
+      if (side != null) boxes.push({ x0: side ? it.x - 17 - it.lw : it.x + 17, x1: side ? it.x - 17 : it.x + 17 + it.lw, y });
+      return;
+    }
     it.left = (it.rim && it.x < -8) || it.x + 14 + it.lw > G.w / 2 - 4;
     const x0 = it.left ? it.x - 14 - it.lw : it.x + 14, x1 = x0 + it.lw;
     const up = it.y > 0 ? -15 : 15; // stack toward the middle of the screen, away from the status and legend lines
@@ -1286,7 +1419,7 @@ function place() {
   for (const it of items) {
     it.el.setAttribute("transform", `translate(${it.x.toFixed(1)},${it.y.toFixed(1)})`);
     if (it.dir) it.dir.setAttribute("transform", `rotate(${(it.v.heading - H).toFixed(1)})`);
-    it.txt.setAttribute("x", it.left ? -14 : 14); it.txt.setAttribute("text-anchor", it.left ? "end" : "start"); it.txt.setAttribute("y", it.ly);
+    const off = it.v.kind === "go" ? 17 : 14; it.txt.setAttribute("x", it.left ? -off : off); it.txt.setAttribute("text-anchor", it.left ? "end" : "start"); it.txt.setAttribute("y", it.ly);
   }
   // Ring labels sit straight up from the button, unless a marker or its label is there (the streetcar you're
   // facing usually is): then a little way round the same ring, so the label still reads on its own ring.
@@ -1314,7 +1447,7 @@ function renderSheet() {
   const sh = $("#sheet"), v = sel;
   document.body.classList.toggle("sheet-open", !!v);
   sh.hidden = !v;
-  if (v) setHTML(sh, v === RIDE ? rideCard(ride) : v.kind === "bus" ? busCard(v) : vehicleCard(v));
+  if (v) setHTML(sh, v === RIDE ? rideCard(ride) : v.kind === "go" ? goCard(v) : v.kind === "bus" ? busCard(v) : vehicleCard(v));
   updateDirections();
 }
 const cardHead = (badge, title, dest) => `<div class="sh-head">${badge}
@@ -1503,6 +1636,8 @@ function showStatus() { // when the ping was made, how well the phone knows wher
   if (m.busesNear) notes.push(`ignored ${m.busesNear} replacement bus${m.busesNear > 1 ? "es" : ""}`);
   if (m.scDown) notes.push(`<span class="warn">streetcar feed down</span>`);
   if (m.trDown) notes.push(`<span class="warn">train feed down</span>`);
+  if (goDown) notes.push(`<span class="warn">GO timetable didn't load</span>`);
+  else if (goT && goT.stations.length && goToday(goNow()) < 0) notes.push(`<span class="warn">GO timetable out of date</span>`);
   if (pos.acc > GPS_ACC) notes.push(`<span class="warn">rough location: you ±${fmtAcc(pos.acc)}${pos.acc >= ROUGH_ACC ? ". Is Precise Location off? See ⓘ" : ""}</span>`);
   if (pos.staleMin) notes.push(`<span class="warn">your location is ${pos.staleMin} min old${NATIVE ? "" : ", relaunch to refresh"}</span>`);
   $("#status").innerHTML = notes.join(" · ");
@@ -1528,26 +1663,28 @@ async function ping() {
     $("#status").innerHTML = `<span class="warn">${esc(e.message)}</span>`;
     feel({ notify: "error" });
   } finally { busy = false; }
+  goLoad(); // (a few hours on, the timetable again)
   refine(); // a sharper fix may have arrived while this ping was running
 }
 function show(found) {
+  goPlace(found);
   const prev = sel && keyOf(sel), { pos, top, close } = found, marked = [...top, ...close];
   last = found;
   last.meta.time = new Date().toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit", timeZone: "America/Toronto" });
   pinged = pos.live ? { lat: pos.lat, lon: pos.lon, acc: pos.acc, t: Date.now() } : null; recentred = Date.now();
-  if (sel !== RIDE) sel = prev ? marked.find(v => keyOf(v) === prev) || null : null;
+  if (sel !== RIDE) sel = prev ? [...marked, ...found.stns].find(v => keyOf(v) === prev) || null : null;
   // something right next to you (the vehicle at your stop?): marked, not opened; a card opens only when you tap
   const here = marked.filter(v => v.kind !== "train" && v.d <= HERE_M + Math.min(pos.acc || 0, 40)).sort(byDist)[0];
   if (here) here.here = true;
   document.body.classList.remove("scanning");
   wantFreq(sel);
   redraw(true);
-  feelReveal(view.items);
+  feelReveal(view.items.filter(it => it.v.kind !== "go"));
   sweepEnd(reveal ? SWEEP_MS + 40 : 0);
   showStatus(); showWhere();
 }
 // The card first: the radar is laid out in the room the card leaves.
-function redraw(animate = false) { renderSheet(); render(animate); setHint(); }
+function redraw(animate = false) { drawGo(); renderSheet(); render(animate); setHint(); }
 
 // ---- on board: which vehicle are you on? -------------------------------------
 // Moving at a speed only a vehicle keeps up, you're on something. TTC reports where each of its vehicles is every 30 s
@@ -1835,8 +1972,8 @@ function tappedOn(e) {
     const pile = near.filter(n => n.d < near[0].d + PILE).map(n => n.v); // dots on top of each other (two cars side by side): tapping again goes to the next
     if (pile.length) return pile[(pile.indexOf(sel) + 1) % pile.length];
   }
-  const g = e.target.closest(".blip[data-i],.blip[data-b]"); // no dot that near: a label is a tap on its vehicle
-  return g ? (g.dataset.b != null ? last.close[+g.dataset.b] : last.top[+g.dataset.i]) : null;
+  const g = e.target.closest(".blip[data-i],.blip[data-b],.blip[data-s]"); // no dot that near: a label is a tap on its vehicle
+  return g ? (g.dataset.s != null ? last.stns[+g.dataset.s] : g.dataset.b != null ? last.close[+g.dataset.b] : last.top[+g.dataset.i]) : null;
 }
 $("#radar").addEventListener("click", e => {
   const v = tappedOn(e); // another dot with a card open: its card replaces that one; empty space: the card closes
@@ -1845,6 +1982,11 @@ $("#radar").addEventListener("click", e => {
 });
 $("#sheet").addEventListener("click", e => { if (e.target.closest("[data-close]")) select(null); });
 $("#ride").addEventListener("click", () => { if (ride) { $("#info").hidden = true; feel({ selection: true }); select(RIDE); } });
+$("#go").addEventListener("click", () => { $("#info").hidden = true; feel({ selection: true }); select(last.go); });
+setInterval(() => { // trains leave: the times move on while the page stays open
+  if (document.visibilityState !== "visible" || !last || !goT || reveal) return;
+  if (sel && sel.kind === "go") redraw(); else { const was = $("#go").hidden; drawGo(); if (was !== $("#go").hidden) render(false); }
+}, 20e3);
 $("#info").addEventListener("click", e => { if (e.target.closest("[data-close]")) $("#info").hidden = true; });
 $("#infoBtn").addEventListener("click", () => {
   const info = $("#info"); info.hidden = !info.hidden;
@@ -1875,6 +2017,7 @@ $("#feel").hidden = !taptic();
 $("#build").textContent = `Build ${document.querySelector('meta[name="build"]').content}${NATIVE ? " · iPhone app" : ""}`;
 updateCompassUI();
 render(false);
+goLoad();
 ping();
 </script>
 </body>

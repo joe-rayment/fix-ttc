@@ -54,7 +54,7 @@ test("build is stamped, carries the rail data in the page and serves every web f
   assert.match(html, /<meta name="build" content="[0-9a-f]{7} · \d{4}-\d{2}-\d{2}">/);
   assert.match(html, /<script>window\.RAIL_LINES = \{"1":/);
   assert.doesNotMatch(html, /<script[^>]+src=/, "the page loads no other script");
-  for (const f of ["manifest.webmanifest", "icon-180.png", "icon-512.png", "web/index.html"]) assert.ok(fs.existsSync(path.join(SITE, f)), f);
+  for (const f of ["manifest.webmanifest", "go-times.json", "icon-180.png", "icon-512.png", "web/index.html"]) assert.ok(fs.existsSync(path.join(SITE, f)), f);
 });
 
 test("rail data covers Lines 1, 2, 4, 5 and 6", () => {
@@ -1305,6 +1305,109 @@ test("the last hour: the card keeps its size while it's worked out, says when it
   const bus = await p.evaluate(() => last.close.length && last.close[0].id);
   if (bus) assert.doesNotMatch(await busCard(p, bus), /Last hour/);
   assert.deepEqual(t.errors, []); await t.ctx.close();
+});
+
+// ---- GO and UP Express: the published timetable ----
+// A small one: Friday 8 and Saturday 9 January 2027. Departures in minutes past midnight, as gaps from the one before.
+const DEP = (l, to, bus, times, who) => [l, to, bus, times.map((t, i) => i ? t - times[i - 1] : t), who], hm = (h, m = 0) => h * 60 + m;
+const GO = {
+  made: "2027-01-07", dates: ["20270108", "20270109"], names: ["Union Station", "Milton", "West Harbour", "21", "Oshawa"],
+  lines: [["Lakeshore East", "#ff0d00"], ["Lakeshore West", "#98002e"], ["Milton", "#f57f25"], ["UP Express", "#0075d2"]],
+  stations: [["UN", "Union Station", 43.645195, -79.3806, [0, 1]], ["EX", "Exhibition GO", 43.635549, -79.418927, [2, 3]], ["KP", "Kipling GO", 43.636955, -79.536287, [4, 5]]],
+  boards: [
+    [DEP(0, 0, 0, [hm(10), hm(11)], 4), DEP(1, 0, 0, [hm(10, 5), hm(24, 40)], 2), DEP(2, 0, 0, [hm(16, 10)], 1), DEP(2, 0, 1, [hm(9, 45), hm(10, 15)], 3)],  // Union, Friday
+    [DEP(0, 0, 0, [hm(10), hm(11)], 4), DEP(1, 0, 0, [hm(10, 47)], 2), DEP(2, 0, 1, [hm(10, 35), hm(10, 55), hm(11, 35)], 3)],                             // Union, Saturday: no Milton trains
+    [DEP(1, 1, 0, [hm(9, 55), hm(10, 25)], 0)], [DEP(1, 1, 0, [hm(10, 25), hm(10, 55), hm(12, 5), hm(12, 35)], 0)],
+    [DEP(2, 1, 0, [hm(7, 10)], 0)], []],
+  counts: [[2, 0, 2, 0, 1, 2, 0, 0], [2, 0, 1, 0, 0, 3, 0, 0]].map(c => [[c[0], c[1]], [c[2], c[3]], [c[4], c[5]], [c[6], c[7]]]), union: [0, 1],
+};
+const SAT = "2027-01-09T10:20:00-05:00";
+const goRows = page => page.$$eval("#sheet .gorow", els => els.map(e => e.textContent.replace(/\s+/g, " ").trim()));
+const strip = page => page.$eval("#go", e => e.hidden ? "" : e.textContent.replace(/\s+/g, " ").trim());
+
+test("GO: the strip offers the nearest station with its next train, and the card lists trains only, saying which lines are on buses", async () => {
+  const t = await open("king-spadina", { go: GO, now: SAT }), p = t.page;
+  assert.match(await strip(p), /^GO ?Union 1\.2 km · sched\. 10:47 → West Harbour$/, "the next train, not the 10:35 bus");
+  await tapEl(p, "#go"); await p.waitForTimeout(200);
+  const rows = await goRows(p), card = await sheetText(p);
+  assert.match(card, /^GO ?Union Station.*Timetable, not live.*You: 1\.2 km E · 19 min walk Maps/);
+  assert.match(rows[0], /^11:00 am Lakeshore East → Oshawa$/, "the 10:00 has gone");
+  assert.match(rows[1], /^10:47 am Lakeshore West → West Harbour$/);
+  assert.match(rows[2], /Milton → outbound No trains today\. ✕ Buses instead: 10:35 am, 10:55 \(route 21\)\./);
+  assert.equal(rows.length, 3);
+  assert.match(card, /From GO's timetable of Jan 7\. Delays, cancellations and last-minute buses don't show here\./);
+  assert.equal(await p.$$eval(".blip[data-i]", n => n.length), 5, "still the 5 nearest TTC vehicles");
+  await p.clock.setFixedTime(new Date("2027-01-09T10:50:00-05:00")); await p.evaluate(() => redraw()); // the page left open
+  assert.match((await goRows(p))[1], /^Lakeshore West → outbound No more trains today\.$/);
+  await closeCard(p); assert.match(await strip(p), /sched\. 11:00 → Oshawa/);
+  await done(t);
+});
+
+test("GO: a nearer station with no train soon is passed over, and the card says so", async () => {
+  const t = await phone(browser, { go: GO, now: SAT }), p = t.page; await replay(p, "king-spadina");
+  await p.goto(`${site.url}?lat=43.6362&lon=-79.4780&fixed`); await p.waitForFunction(() => last && !document.querySelector("#go").hidden, null, { timeout: 15000 });
+  assert.match(await strip(p), /^GO ?Exhibition 4\.8 km · sched\. 10:25 → Union$/, "Kipling is nearer but has no trains on Saturday");
+  await tapEl(p, "#go"); assert.match(await sheetText(p), /Kipling GO is nearer \(4\.7 km\), but has no train in the next 2 h\./);
+  assert.deepEqual(t.errors, []); await t.ctx.close();
+});
+
+test("GO: after midnight the night's last trains are still there; a weekday line on buses at midday says when its train is", async () => {
+  const t = await open("king-spadina", { go: GO, now: "2027-01-09T00:15:00-05:00" }), p = t.page;
+  assert.match(await strip(p), /Union 1\.2 km · sched\. 12:40 → West Harbour/);
+  await tapEl(p, "#go"); let rows = await goRows(p);
+  assert.match(rows[0], /^10:00 am Lakeshore East → Oshawa No more trains tonight\.$/); assert.match(rows[1], /^12:40 am Lakeshore West → West Harbour$/);
+  await p.clock.setFixedTime(new Date("2027-01-08T09:30:00-05:00")); await p.evaluate(() => redraw()); rows = await goRows(p);
+  assert.match(rows[2], /^4:10 pm Milton → Milton ✕ Buses instead: 9:45 am, 10:15 \(route 21\)\. Mostly buses today: 1 train and 2 buses from Union\.$/);
+  await done(t);
+});
+
+test("GO: a station in view is a green square on the radar: it opens the timetable, is never one of the 5 and has no tap of its own", async () => {
+  const near = JSON.parse(JSON.stringify(GO)); near.stations[1][2] = 43.6464; near.stations[1][3] = -79.3963; // put one 130 m away
+  const t = await open("king-spadina", { go: near, now: SAT, native: true }), p = t.page;
+  const at = await p.evaluate(() => { const it = view.items.find(i => i.v.kind === "go"); return { n: view.items.filter(i => i.v.kind === "go").length, r: Math.hypot(it.x, it.y), want: radiusOf(view.sc, it.v.d), top: last.top.length }; });
+  assert.equal(at.n, 1, "Union, off the edge, isn't drawn"); assert.equal(at.top, 5); assert.ok(Math.abs(at.r - at.want) < 0.5, "on the ring for its distance");
+  assert.deepEqual(await p.evaluate(() => { __t.haptics = []; const was = feel, sent = []; feelReveal = items => sent.push(...items.map(it => it.v.kind)); show({ ...last }); return sent.filter(k => k === "go"); }), [], "no tap for a station");
+  await p.evaluate(() => select(last.stns[0])); assert.match(await sheetText(p), /^GO ?Exhibition GO/); await closeCard(p);
+  await p.$eval('.blip[data-s="0"]', el => el.dispatchEvent(new MouseEvent("click", { bubbles: true }))); await p.waitForTimeout(200);
+  assert.match(await sheetText(p), /^GO ?Exhibition GO.*Lakeshore West → Union/);
+  const { ping, card } = await p.evaluate(() => ({ ping: document.querySelector("#ping").getBoundingClientRect().bottom, card: document.querySelector("#sheet").offsetTop })); assert.ok(ping < card);
+  await done(t);
+});
+
+test("GO: a timetable that won't load, has run out or is old says so, and the radar works regardless", async () => {
+  const status = p => p.$eval("#status", e => e.textContent), down = await open("king-spadina", { go: null });
+  assert.match(await status(down.page), /GO timetable didn't load/); assert.equal(await strip(down.page), ""); assert.equal(await down.page.$$eval(".blip[data-i]", n => n.length), 5); await done(down);
+  const out = await open("king-spadina", { go: GO, now: "2027-03-01T10:00:00-05:00" });
+  assert.match(await status(out.page), /GO timetable out of date/); assert.equal(await strip(out.page), ""); await done(out);
+  const old = await open("king-spadina", { go: { ...GO, made: "2026-12-01" }, now: SAT });
+  await tapEl(old.page, "#go"); assert.match(await sheetText(old.page), /timetable of Dec 1\..*It's old: GO may have changed it since\./); await done(old);
+});
+
+test("GO: the timetable that ships covers every station and line, and nothing in it points nowhere", () => {
+  const T = JSON.parse(fs.readFileSync(path.join(SITE, "go-times.json"), "utf8"));
+  assert.ok(T.stations.length >= 25 && T.lines.length === 8 && T.dates.length >= 14);
+  for (const id of ["UN", "EX", "BL", "DA", "KP", "PA"]) assert.ok(T.stations.some(s => s[0] === id), id);
+  for (const [, , lat, lon, days] of T.stations) { assert.ok(lat > 43.5 && lat < 43.9 && lon > -79.7 && lon < -79); assert.equal(days.length, T.dates.length); assert.ok(days.every(d => T.boards[d])); }
+  for (const b of T.boards) for (const [l, , bus, gaps, who] of b) {
+    assert.ok(T.lines[l] && gaps.length && gaps.every((g, i) => g >= 0 || !i)); const w = [].concat(who); assert.ok(w.every(k => T.names[k]) && (w.length === 1 || w.length === gaps.length));
+    if (bus) assert.ok(w.every(k => /^\d+$/.test(T.names[k])), "a bus goes by its route number"); else assert.ok(w.every(k => !/^\d+$/.test(T.names[k])));
+  }
+  assert.ok(T.union.every(u => T.counts[u].length === 8));
+});
+
+test("GO: the timetable builder refuses a feed that doesn't look right and keeps the old file", () => {
+  const dir = fs.mkdtempSync(path.join(require("os").tmpdir(), "go-")), out = path.join(dir, "out.json"); fs.writeFileSync(out, "old");
+  const r = require("child_process").spawnSync("python3", ["-c", `
+import sys, zipfile, runpy, datetime
+d = sys.argv[1]; day = datetime.date.today().strftime("%Y%m%d")
+files = {"routes": "route_id,route_short_name,route_long_name,route_type,route_color\\nr,LW,Lakeshore West,2,98002e", "stops": "stop_id,stop_name,stop_lat,stop_lon\\nUN,Union Station GO,43.645,-79.38\\nEX,Exhibition GO,43.6355,-79.4189",
+  "calendar_dates": f"service_id,date,exception_type\\ns,{day},1", "trips": "route_id,service_id,trip_id,trip_headsign\\nr,s,t,LW - Aldershot GO", "feed_info": "feed_version\\n20270101000000",
+  "stop_times": "trip_id,departure_time,stop_id,stop_sequence,pickup_type\\nt,10:00:00,UN,1,0\\nt,10:07:00,EX,2,0"}
+with zipfile.ZipFile(d + "/f.zip", "w") as z:
+    for n, t in files.items(): z.writestr(n + ".txt", t)
+sys.argv = ["x", d + "/f.zip", d + "/f.zip", d + "/out.json"]; runpy.run_path("tools/build_go_times.py", run_name="__main__")`, dir], { cwd: path.join(__dirname, ".."), encoding: "utf8" });
+  assert.equal(r.status, 1, r.stderr); assert.match(r.stderr, /doesn't look right, nothing written: 2 stations/); assert.equal(fs.readFileSync(out, "utf8"), "old");
+  fs.rmSync(dir, { recursive: true });
 });
 
 // ---- haptics: the app plays what the page asks its bridge for (recorded by the harness, with when) ----

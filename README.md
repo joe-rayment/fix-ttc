@@ -23,7 +23,15 @@ A card also says about how many have come to that stop, that way, in the last ho
 - **How good.** Against what really passed on 22 December 2026. Corrected on 10:00–12:00: streetcars within one of the true count 82% of the time and within two 95% (790 checks, 7 an hour on average); Line 1 and 2 trains within two 90% (50 checks, 15 an hour). Then on 20:20–21:35, which the streetcar correction had never seen: streetcars 83% and 95% (176 checks); trains within two in 7 of 10. Rush hour and Lines 4, 5 and 6 haven't been checked.
 - **What it misses.** A car or train that passed and has since gone out of service isn't out there to be counted, so it reads low while service is being cut back (Line 2 at Broadview at 21:30: 9 to 11, really 15).
 - **When it can't be told** it says so: more than a third of the route's cars on no trip, or a car seen off the route by that stop and none on it.
-- **Something better** needs the feed recorded all day. [TransSee](https://www.transsee.ca) keeps such a history, but not as an API anyone may use, so it isn't used here.
+- **Something better** needs the feed recorded all day.
+
+## GO Transit and UP Express (timetable, not live)
+A strip at the bottom names the nearest station with a train in the next two hours and its next train; stations close enough to be in view are green squares on the radar. Tap either for the next trains on each line. Covers the 26 GO stations in and just outside Toronto, and UP Express.
+- **Not live.** Metrolinx's live feed needs a key. Until then this is GO's published timetable, marked as such, and no GO train is drawn on the radar or counted in the 5 nearest: nothing says where one really is. Delays, cancellations and last-minute buses don't show.
+- **Trains only.** In GO's data a train's trips and a bus's are on different routes, so a bus is never listed as a train. Swaps planned ahead are in the timetable.
+- **Lines on buses** are called out in amber: "No trains today", the buses running where the next train is over an hour off, and "Mostly buses today" when at least twice as many buses as trains leave Union. Which bus route does which line's job isn't in the data; it's worked out from the stations each one stops beside.
+- **Data.** `tools/build_go_times.py` packs Metrolinx's schedule files into `web/go-times.json` (7 KB on the wire, 70 days). The pipeline does it before every deploy and once a day; the copy in the repository is the fallback. A timetable over 3 weeks old, run out or not loaded says so. GitHub stops daily runs in a public repository after 60 days without activity: re-enable it in the Actions tab.
+- Data used in this product or service is provided with the permission of Metrolinx. Metrolinx makes no representations or warranties of any kind, express or implied, with respect to the Data and assumes no responsibility for the accuracy or currency of the data used in this product or service.
 
 ## Is this the right stop?
 Stops move when routes change, and the signs don't always keep up. The card stacks up what can be known:

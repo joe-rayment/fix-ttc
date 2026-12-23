@@ -1,12 +1,15 @@
 # Website + the page the iPhone app loads: test on every push/PR, deploy web/ to GitHub Pages from main.
+# Once a day too, so GO's timetable (planned bus swaps change it every few weeks, or sooner) stays current.
 name: Web
 
 on:
   push:
     branches: [main]
-    paths: ["web/**", "tests/**", "tools/build-site.js", "package.json", "package-lock.json", ".github/workflows/web.yml"]
+    paths: ["web/**", "tests/**", "tools/build-site.js", "tools/build_go_times.py", "package.json", "package-lock.json", ".github/workflows/web.yml"]
   pull_request:
-    paths: ["web/**", "tests/**", "tools/build-site.js", "package.json", "package-lock.json", ".github/workflows/web.yml"]
+    paths: ["web/**", "tests/**", "tools/build-site.js", "tools/build_go_times.py", "package.json", "package-lock.json", ".github/workflows/web.yml"]
+  schedule:
+    - cron: "23 8 * * *" # about 3:30 or 4:30 a.m. in Toronto, between service days
   workflow_dispatch:
 
 permissions:
@@ -28,6 +31,12 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+      - name: Get today's GO and UP timetable (if that fails, the copy in the repository is used)
+        run: |
+          base="https://assets.metrolinx.com/raw/upload/Documents/Metrolinx/Open%20Data"
+          get() { curl -fsSL --retry 3 --max-time 120 -o "$RUNNER_TEMP/$1.zip" "$base/$1.zip"; }
+          if get GO-GTFS && get UP-GTFS && python3 tools/build_go_times.py "$RUNNER_TEMP/GO-GTFS.zip" "$RUNNER_TEMP/UP-GTFS.zip" web/go-times.json; then :
+          else echo "::warning::GO timetable not refreshed: deploying the copy in the repository"; fi
       - name: Build _site/ and run tests (TTC feeds replayed from tests/fixtures)
         run: npm test
       - uses: actions/upload-pages-artifact@v5
