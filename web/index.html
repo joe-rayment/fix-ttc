@@ -811,9 +811,9 @@ async function trains(pos, lines) {
 // round the end of the line and back, layover included. Only cars really out there count, never buses. It's an estimate, and the
 // card says so. (Exact counts would need something recording the feed all day. TransSee does, but doesn't offer it as an API: not used.)
 const HOUR = 60, FREQ_KEEP_MS = 60e3;
-// Both feeds are optimistic. Against two recorded hours (22 Dec 2026), streetcars took 1.15 times as long between stops as TTC
-// predicted, on nearly every route; and a train listed as "m min" left after about 1.25 × (m + ½).
-const SLOW = 1.15, TRAIN_SLOW = 1.25;
+// Both feeds are optimistic. Against two recordings (22 Dec 2026, late morning and evening), streetcars took 1.15 times as long between
+// stops as TTC predicted, on nearly every route; and a train listed as "m min" left after about 1.25 × (m + ½), on Line 2 1.15 ×.
+const SLOW = 1.15, trainSlow = L => String(L.line) === "2" ? 1.15 : 1.25;
 const LEG_M = 600;     // ask for predictions at stops about this far apart
 const M_PER_MIN = 190; // a streetcar's usual progress, stops included: where TTC predicts nothing
 const TURN_MIN = 6;    // …and turning round at the end of the line; trains, TRAIN_TURN_MIN
@@ -895,7 +895,7 @@ async function streetcarPasses({ route, stop }) {
 }
 async function trainPasses({ stop: { code, on: { L, seq } } }) {
   const me = seq.find(s => s.code === code), end = seq[seq.length - 1].t - me.t, back = L.dirs.find(d => d !== seq);
-  const hour = HOUR / TRAIN_SLOW, left = hour - end - TRAIN_TURN_MIN; // (in minutes of the line's run times)
+  const slow = trainSlow(L), hour = HOUR / slow, left = hour - end - TRAIN_TURN_MIN; // (in minutes of the line's run times)
   // Trains now between those minutes along the line. Each platform asked answers for the stretch since the one asked before it.
   const between = async (seq, from, to) => {
     const asks = []; let at = from;
@@ -914,7 +914,7 @@ async function trainPasses({ stop: { code, on: { L, seq } } }) {
     return found;
   };
   const [on, round] = await Promise.all([between(seq, me.t, me.t + hour), left > -TRAIN_TURN_MIN && back ? between(back, -TRAIN_TURN_MIN, left) : []]); // (those waiting at the end of the line to come back passed too)
-  return [...on.map(t => t - me.t), ...round.map(t => end + TRAIN_TURN_MIN + t)].map(t => t * TRAIN_SLOW).sort((a, b) => a - b);
+  return [...on.map(t => t - me.t), ...round.map(t => end + TRAIN_TURN_MIN + t)].map(t => t * slow).sort((a, b) => a - b);
 }
 function wantFreq(v) { // works it out for an open card's stop, unless that was just done
   if (!v || !v.stop || !v.stop.on || v.kind === "bus") return;

@@ -1260,7 +1260,7 @@ test("the last hour leaves out cars that turned back before reaching the stop, a
 });
 
 test("a train's card says how many trains came to that station in the last hour: each is as far down the line as it is long ago", async () => {
-  // Line 1 both ways, a train every 5 min of run time all along it, by what every platform says is next: 6¼ real minutes (TRAIN_SLOW), so 9 or 10 an hour. TTC's minutes are whole, so one either way
+  // Line 1 both ways, a train every 5 min of run time all along it, by what every platform says is next: 6¼ real minutes (trainSlow), so 9 or 10 an hour. TTC's minutes are whole, so one either way
   const rail = {}; new Function("window", fs.readFileSync(path.join(__dirname, "..", "web", "rail-lines.js"), "utf8"))(rail);
   const due = {}; for (const seq of rail.RAIL_LINES["1"].dirs) { let t = 0; for (const [code, , , , m] of seq) { t += m; due[code] = [0, 1, 2].map(k => Math.floor(t % 5 + 5 * k)).filter(m => t - m >= 0); } }
   const answer = url => { const c = url.split("/").pop(); return due[c] && [{ line: "1", direction: "0", nextTrains: due[c].join(", "), directionText: "Northbound to Finch", stopCode: c }]; };

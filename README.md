@@ -19,8 +19,9 @@ Every card names the stop nearest you on that vehicle's own trip pattern (for a 
 ## Last hour at the stop
 A card also says about how many have come to that stop, that way, in the last hour, how often, and the longest gap. It isn't the timetable, and it's an estimate: TTC publishes where every car is now, not where it was.
 - **How.** Whatever passed the stop is somewhere further along now, so where each car is says how long ago it came by. The time from the stop to there is taken from TTC's live predictions (streetcars) or the line's run times (trains), on to the end of the line and back round.
-- **Both are optimistic.** Against a two-hour recording, streetcars took 1.15 times as long as predicted, on nearly every route, and a train listed as "m min" left after about 1.25 × (m + ½). The estimate corrects for that.
-- **How good.** On that recording (22 December 2026, 10:00–12:00), against what really passed: streetcars within one of the true count 82% of the time and within two 95% (790 checks, 7 an hour on average); Line 1 and 2 trains within two 86% and within three 94% (50 checks, 15 an hour). Lines 4, 5 and 6 haven't been checked.
+- **Both are optimistic.** In two recordings, streetcars took 1.15 times as long as predicted, on nearly every route, and a train listed as "m min" left after about 1.25 × (m + ½), on Line 2 1.15 ×. The estimate corrects for that.
+- **How good.** Against what really passed on 22 December 2026. Corrected on 10:00–12:00: streetcars within one of the true count 82% of the time and within two 95% (790 checks, 7 an hour on average); Line 1 and 2 trains within two 90% (50 checks, 15 an hour). Then on 20:20–21:35, which the streetcar correction had never seen: streetcars 83% and 95% (176 checks); trains within two in 7 of 10. Rush hour and Lines 4, 5 and 6 haven't been checked.
+- **What it misses.** A car or train that passed and has since gone out of service isn't out there to be counted, so it reads low while service is being cut back (Line 2 at Broadview at 21:30: 9 to 11, really 15).
 - **When it can't be told** it says so: more than a third of the route's cars on no trip, or a car seen off the route by that stop and none on it.
 - **Something better** needs the feed recorded all day. [TransSee](https://www.transsee.ca) keeps such a history, but not as an API anyone may use, so it isn't used here.
 
