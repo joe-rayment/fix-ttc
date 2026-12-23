@@ -54,7 +54,7 @@ test("build is stamped, carries the rail data in the page and serves every web f
   assert.match(html, /<meta name="build" content="[0-9a-f]{7} · \d{4}-\d{2}-\d{2}">/);
   assert.match(html, /<script>window\.RAIL_LINES = \{"1":/);
   assert.doesNotMatch(html, /<script[^>]+src=/, "the page loads no other script");
-  for (const f of ["manifest.webmanifest", "go-times.json", "icon-180.png", "icon-512.png", "web/index.html"]) assert.ok(fs.existsSync(path.join(SITE, f)), f);
+  for (const f of ["manifest.webmanifest", "go-times.json", "via-times.json", "northlander-times.json", "icon-180.png", "icon-512.png", "web/index.html"]) assert.ok(fs.existsSync(path.join(SITE, f)), f);
 });
 
 test("rail data covers Lines 1, 2, 4, 5 and 6", () => {
@@ -1311,7 +1311,7 @@ test("the last hour: the card keeps its size while it's worked out, says when it
 // A small one: Friday 8 and Saturday 9 January 2027. Departures in minutes past midnight, as gaps from the one before.
 const DEP = (l, to, bus, times, who) => [l, to, bus, times.map((t, i) => i ? t - times[i - 1] : t), who], hm = (h, m = 0) => h * 60 + m;
 const GO = {
-  made: "2027-01-07", dates: ["20270108", "20270109"], names: ["Union Station", "Milton", "West Harbour", "21", "Oshawa"],
+  made: "2027-01-07", got: "2027-01-08", dates: ["20270108", "20270109"], names: ["Union Station", "Milton", "West Harbour", "21", "Oshawa"],
   lines: [["Lakeshore East", "#ff0d00"], ["Lakeshore West", "#98002e"], ["Milton", "#f57f25"], ["UP Express", "#0075d2"]],
   stations: [["UN", "Union Station", 43.645195, -79.3806, [0, 1]], ["EX", "Exhibition GO", 43.635549, -79.418927, [2, 3]], ["KP", "Kipling GO", 43.636955, -79.536287, [4, 5]]],
   boards: [
@@ -1347,7 +1347,7 @@ test("GO: a nearer station with no train soon is passed over, and the card says 
   const t = await phone(browser, { go: GO, now: SAT }), p = t.page; await replay(p, "king-spadina");
   await p.goto(`${site.url}?lat=43.6362&lon=-79.4780&fixed`); await p.waitForFunction(() => last && !document.querySelector("#go").hidden, null, { timeout: 15000 });
   assert.match(await strip(p), /^GO ?Exhibition ~15 min drive · sched\. 10:55 → Union$/, "you'd miss the 10:25; Kipling is nearer but has no trains on Saturday");
-  await tapEl(p, "#go"); assert.match(await sheetText(p), /about 15 min drive.*Kipling GO is nearer \(4\.7 km\), but has no train soon after you'd get there\. Trains from 10:34 am, when you could be there\./);
+  await tapEl(p, "#go"); assert.match(await sheetText(p), /about 15 min drive.*Kipling GO is nearer \(4\.7 km\), but has no trains this week\. Trains from 10:34 am, when you could be there\./);
   assert.deepEqual(t.errors, []); await t.ctx.close();
 });
 
@@ -1379,8 +1379,10 @@ test("GO: a timetable that won't load, has run out or is old says so, and the ra
   assert.match(await status(down.page), /GO timetable didn't load/); assert.equal(await strip(down.page), ""); assert.equal(await down.page.$$eval(".blip[data-i]", n => n.length), 5); await done(down);
   const out = await open("king-spadina", { go: GO, now: "2027-03-01T10:00:00-05:00" });
   assert.match(await status(out.page), /GO timetable out of date/); assert.equal(await strip(out.page), ""); await done(out);
-  const old = await open("king-spadina", { go: { ...GO, made: "2026-12-01" }, now: SAT });
-  await tapEl(old.page, "#go"); assert.match(await sheetText(old.page), /timetable of Dec 1\..*It's old: GO may have changed it since\./); await done(old);
+  const old = await open("king-spadina", { go: { ...GO, made: "2026-12-01", got: "2026-12-02" }, now: SAT });
+  await tapEl(old.page, "#go"); assert.match(await sheetText(old.page), /timetable of Dec 1\..*This copy is old: GO may have changed it since\./); await done(old);
+  const quiet = await open("king-spadina", { go: { ...GO, made: "2026-12-01" }, now: SAT }); // (unchanged for weeks, but fetched yesterday)
+  await tapEl(quiet.page, "#go"); assert.doesNotMatch(await sheetText(quiet.page), /old/); await done(quiet);
 });
 
 // Out of town: what's worth showing is what you could get to. (Orillia, 34 km from Allandale Waterfront; the streetcars are 100 km off.)
@@ -1444,6 +1446,124 @@ test("opened from the Home Screen on an iPhone that leaves the page short: the s
   assert.equal(short.bg, "rgb(6, 17, 13)"); assert.deepEqual([short.sb, full.sb, tab.sb], ["4px", "34px", "34px"]);
 });
 
+// VIA and the Northlander beside GO: Friday 8 and Saturday 9 January 2027. The Northlander goes south that Saturday, north on the Friday.
+const VIA = { made: "2026-11-20", got: "2027-01-08", dates: GO.dates, names: ["Union Station", "Montréal", "Vancouver", "Ottawa"], lines: [["VIA", "#ffcb06"], ["VIA", "#ffcb06"], ["VIA", "#ffcb06"], ["VIA", "#ffcb06"]],
+  stations: [["V119", "Union Station", 43.6448, -79.38, [0, 1]], ["V5", "Cobourg", 43.9681, -78.1716, [2, 2]], ["V6", "Trenton Junction", 44.115, -77.599, [3, 3]], ["V7", "Oshawa", 43.8706, -78.885, [4, 4]]],
+  boards: [[DEP(2, 0, 0, [hm(9, 55)], 2)], [DEP(1, 0, 0, [hm(11, 38), hm(15, 23)], 1), DEP(3, 0, 0, [hm(10, 38), hm(13, 23)], 3)], [DEP(0, 1, 0, [hm(12, 40)], 0), DEP(1, 0, 0, [hm(12, 55)], 1)], [DEP(0, 1, 0, [hm(12, 10)], 0)], [DEP(0, 1, 0, [hm(13, 20)], 0), DEP(1, 0, 0, [hm(12, 19)], 1)]],
+  counts: [[[1, 0], [0, 0], [1, 0], [0, 0]], [[1, 0], [2, 0], [0, 0], [2, 0]]], union: [0, 1] };
+const NORTH = { made: "2026-12-21", got: "2027-01-08", dates: GO.dates, names: ["Cochrane", "Union Station"], lines: [["Northlander", "#6fa8ff"], ["Northlander", "#6fa8ff"]],
+  stations: [["N1", "Union Station", 43.6449, -79.3805, [0, 1]], ["N2", "Gravenhurst", 44.9214, -79.3708, [2, 3]], ["N3", "Cochrane", 49.06, -81.0233, [4, 1]]],
+  boards: [[DEP(0, 0, 0, [hm(18, 30)], 0)], [], [DEP(0, 0, 0, [hm(21, 18)], 0)], [DEP(1, 1, 0, [hm(8, 2)], 1)], [DEP(1, 1, 0, [hm(20, 50)], 1)]], counts: [[[1, 0], [0, 0]], [[0, 0], [1, 0]]], union: [0, 1] };
+const ALL = { go: OUT, via: VIA, north: NORTH };
+
+test("Union is one station for GO, VIA and the Northlander: one marker, one card, each train under its own railway's name", async () => {
+  const t = await open("king-spadina", { ...ALL, now: SAT }), p = t.page;
+  assert.equal(await p.evaluate(() => last.stns.filter(s => /Union/.test(s.name)).length), 1);
+  assert.match(await strip(p), /^VIA ?Union 1\.2 km · sched\. 10:38 → Ottawa$/, "the next train out, whoever runs it");
+  await tapEl(p, "#go"); const card = await sheetText(p), rows = await goRows(p);
+  assert.match(card, /^GO ?VIA ?ONR ?Union Station/); assert.deepEqual(rows.map(r => r.replace(/^[\d:]+ [ap]m( · [\d:]+( pm)?)* /, "").split(" →")[0]), ["Lakeshore East", "Lakeshore West", "Milton", "VIA", "VIA"]);
+  assert.match(rows[3], /^10:38 am · 1:23 pm VIA → Ottawa$/, "VIA's by which goes next"); assert.match(rows[4], /^11:38 am · 3:23 pm VIA → Montréal$/);
+  assert.match(card, /From GO's timetable of Jan 7, VIA's of Nov 20 and the Northlander's of Dec 21\..*VIA and Northlander tickets are for one particular train\./); assert.doesNotMatch(card, /old/, "VIA's hasn't changed since November; the copy is from yesterday");
+  await p.clock.setFixedTime(new Date("2027-01-08T09:50:00-05:00")); await p.evaluate(() => redraw()); const fri = await goRows(p);
+  assert.ok(fri.some(r => /^9:55 am VIA → Vancouver$/.test(r)), fri.join("\n")); assert.ok(fri.some(r => /^6:30 pm Northlander → Cochrane$/.test(r)));
+  assert.ok(fri.some(r => /^tomorrow 11:38 am VIA → Montréal No trains today\.$/.test(r)), "a train that isn't daily says so"); await closeCard(p);
+  await p.clock.setFixedTime(new Date("2027-01-09T10:46:00-05:00")); await p.evaluate(() => redraw()); assert.match(await strip(p), /^GO ?Union/); await done(t);
+});
+
+test("one railway's timetable failing or running out leaves the others up, and the top line names it", async () => {
+  const status = p => p.$eval("#status", e => e.textContent), t = await open("king-spadina", { ...ALL, via: null, now: SAT });
+  assert.match(await status(t.page), /· VIA timetable didn't load/); assert.match(await strip(t.page), /^GO ?Union/); await tapEl(t.page, "#go"); assert.doesNotMatch(await sheetText(t.page), /VIA/); await done(t);
+  const two = await open("king-spadina", { ...ALL, go: { ...GO, dates: ["20261201", "20261202"] }, north: { ...NORTH, dates: ["20261201", "20261202"] }, now: SAT });
+  assert.match(await status(two.page), /· GO and Northlander timetables out of date/); assert.match(await strip(two.page), /^VIA ?Union/); await done(two);
+});
+
+test("out of town: VIA's and the Northlander's own stations are offered, and the one that gets you to Toronto soonest without a long drive", async () => {
+  const c = await away([43.9593, -78.1677], ALL), p = c.page, a = await drawn(p); // Cobourg: the 12:10 from Trenton Junction, 50 km the wrong way, is the train that calls here at 12:40
+  assert.match(await strip(p), /^VIA ?Cobourg 1\.0 km · sched\. 12:40 → Union$/); assert.deepEqual(a.kinds, ["go"]); assert.ok(a.in);
+  assert.deepEqual(await p.$eval(".blip.go", g => { const r = g.querySelector("rect").getBBox(), l = g.querySelector(".golbl").getBBox(), m = g.querySelector(".gomark").getBBox(); return { via: g.classList.contains("via"), says: g.querySelector(".gomark").textContent, fits: m.width < r.width - 4, clear: l.x >= r.x + r.width + 2 || l.x + l.width <= r.x - 2 }; }), { via: true, says: "VIA", fits: true, clear: true });
+  await tapEl(p, "#go"); let card = await sheetText(p); assert.match(card, /^VIA ?Cobourg/); assert.match(card, /12:40 pm VIA → Union ?12:55 pm VIA → Montréal From VIA's timetable of Nov 20\./); await done(c);
+  const mid = await away([44.0416, -77.885], ALL); // halfway between the two: the same train, so the station nearer Toronto, though it calls there later
+  assert.match(await strip(mid.page), /^VIA ?Cobourg ~35 min drive · sched\. 12:40/); await done(mid);
+  const far = await away([43.93, -78.6], ALL); // Bowmanville way: Oshawa has GO at 11 and Cobourg, a little further, VIA after noon
+  assert.match(await strip(far.page), /^GO ?Oshawa ~\d+ min drive · sched\. 11:20 → Union$|^GO ?Oshawa/); await done(far);
+  const g = await away([44.918, -79.373], { ...ALL, now: "2027-01-09T07:20:00-05:00" });
+  assert.match(await strip(g.page), /^ONR ?Gravenhurst 420 m · sched\. 8:02 → Union$/); await tapEl(g.page, "#go"); let rows = await goRows(g.page);
+  assert.match(rows[0], /^8:02 am Northlander → Union$/, "southbound days count as days it runs"); await g.page.clock.setFixedTime(new Date("2027-01-09T08:10:00-05:00")); await g.page.evaluate(() => redraw());
+  assert.match((await goRows(g.page))[0], /^Northlander → Union No more trains today\.$/);
+  assert.ok(await g.page.$eval(".blip.onr", e => e.querySelector(".gomark").getBBox().width < e.querySelector("rect").getBBox().width - 4), "the widest badge fits its box"); await done(g);
+  const n = await away([49.06, -81.02], { ...ALL, now: "2027-01-08T19:00:00-05:00" }); await tapEl(n.page, "#go"); // the train that gets to Toronto tomorrow, on a day none does
+  assert.deepEqual(await goRows(n.page), ["8:50 pm Northlander → Union"]); await done(n);
+});
+
+test("out of town: a station that sees a train a day is passed over for one down the road, and the card says when its train is", async () => {
+  const via = { ...VIA, stations: [["V9", "Grimsby", 43.196, -79.558, [0, 0]]], boards: [[DEP(0, 1, 0, [hm(17, 55)], 0)]] }, go = { ...OUT, stations: [...OUT.stations, ["BU", "Burlington GO", 43.3409, -79.8093, [7, 7]]], boards: [...OUT.boards, [DEP(1, 1, 0, [hm(11, 20), hm(15, 50)], 0)]] };
+  const t = await away([43.2, -79.56], { go, via, now: SAT }), p = t.page; assert.match(await strip(p), /^GO ?Burlington ~40 min drive · sched\. 11:20 → Union$/);
+  await tapEl(p, "#go"); assert.match(await sheetText(p), /Grimsby is nearer \(470 m\), but its next train to Toronto is 5:55 pm\./); await closeCard(p);
+  await p.clock.setFixedTime(new Date("2027-01-09T15:00:00-05:00")); await p.evaluate(() => redraw()); assert.match(await strip(p), /^VIA ?Grimsby 470 m · sched\. 5:55 → Union$/, "by mid-afternoon it beats a 40 min drive for the 3:50"); await done(t);
+});
+
+test("the timetable that ships for VIA and the Northlander: Toronto's trains only, their stations in Canada, and Union's where GO's is", () => {
+  const read = f => JSON.parse(fs.readFileSync(path.join(SITE, f), "utf8")), union = read("go-times.json").stations.find(s => s[0] === "UN");
+  for (const [f, lines, stations, ends] of [["via-times.json", 6, ["Union Station", "Ottawa", "Kingston", "Cobourg", "London", "Windsor", "Niagara Falls", "Dorval"], ["Montréal", "Ottawa", "Windsor", "New York", "Vancouver"]],
+    ["northlander-times.json", 2, ["Union Station", "Langstaff", "Gravenhurst", "North Bay", "Timmins-Porcupine", "Cochrane"], ["Cochrane"]]]) {
+    const T = read(f), names = T.stations.map(s => s[1]); assert.ok(T.lines.length >= lines && T.dates.length >= 14 && /^\d{4}-\d\d-\d\d$/.test(T.made) && /^\d{4}-\d\d-\d\d$/.test(T.got) && T.made > "2026", f);
+    for (const n of stations) assert.ok(names.includes(n), `${f}: ${n}`); for (const n of ["New York", "Buffalo (Depew)", "Vancouver", "Halifax", "Moosonee", "Québec"]) assert.ok(!names.includes(n), `${f}: ${n}`);
+    for (const n of ends) assert.ok(T.names.includes(n), `${f} → ${n}`); assert.equal(new Set(names).size, names.length, "each station once");
+    const u = T.stations.find(s => s[1] === "Union Station"); assert.ok(Math.hypot(u[2] - union[2], (u[3] - union[3]) * 0.72) * 111195 < 200); assert.ok(u[4].every(d => T.boards[d].every(b => !b[1])), "nothing leaves Union for Union");
+    for (const [, n, , , days] of T.stations) { assert.equal(days.length, T.dates.length, n); assert.ok(days.every(d => T.boards[d])); }
+    for (const b of T.boards) for (const [l, , bus, gaps, who] of b) { assert.ok(T.lines[l] && !bus && gaps[0] >= 240 && gaps.every((g, i) => g >= 0 || !i) && gaps.reduce((a, g) => a + g) < 1680, "inside its service day"); assert.ok([].concat(who).every(k => T.names[k])); }
+    assert.ok(T.union.every(u => T.counts[u].length === T.lines.length));
+  }
+});
+
+// A tiny schedule file per railway, packed by the real builder (its "is this a timetable" floor lowered), read back as { station: { date: ["HH:MM who", …] } } counted from today
+const packed = (which, files) => {
+  const dir = fs.mkdtempSync(path.join(require("os").tmpdir(), "rail-")), r = require("child_process").spawnSync("python3", ["-c", `
+import sys, json, zipfile, datetime
+sys.path.insert(0, "tools"); sys.dont_write_bytecode = True; import build_times as b
+d, which, files = sys.argv[1], sys.argv[2], json.loads(sys.argv[3]); today = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=8)).date()
+at = lambda k: f"{today + datetime.timedelta(days=k):%Y%m%d}"
+with zipfile.ZipFile(d + "/f.zip", "w") as z:
+    for n, rows in files.items(): z.writestr(n + ".txt", chr(10).join(",".join(at(int(c[1:])) if c.startswith("@") else c for c in r.split(",")) for r in rows))
+b.RAIL[which] = (b.RAIL[which][0], 1, 1, 1); b.main(which, d + "/f.zip", out=d + "/o.json"); T = json.load(open(d + "/o.json")); out = {}
+assert all(len({b[1] for x in T["boards"] for b in x if b[0] == l}) == 1 for l in range(len(T["lines"]))), "a line goes one way: its trains are counted by the day"
+for _, name, lat, lon, days in T["stations"]:
+    for i, x in enumerate(days):
+        for l, to, bus, gaps, who in T["boards"][x]:
+            t = 0
+            for n, g in enumerate(gaps):
+                t += g; k = (datetime.datetime.strptime(T["dates"][i], "%Y%m%d").date() - today).days; out.setdefault(name, {}).setdefault(str(k), []).append(f"{t // 60}:{t % 60:02d} {'to' if to else 'from'} {T['names'][who if isinstance(who, int) else who[n]]}")
+print(json.dumps({"out": out, "counts": {str((datetime.datetime.strptime(x, "%Y%m%d").date() - today).days): [c[0] for c in T["counts"][T["union"][i]]] for i, x in enumerate(T["dates"])}}))`, dir, which, JSON.stringify(files)], { cwd: path.join(__dirname, ".."), encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr); return JSON.parse(r.stdout.trim().split("\n").pop());
+};
+const STOPT = "trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type", TRIPS = "route_id,service_id,trip_id,trip_headsign", STOPS = "stop_id,stop_name,stop_lat,stop_lon,stop_timezone", ROUTES = "route_id,route_short_name,route_long_name,route_type,route_color", CAL = "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date", EXC = "service_id,date,exception_type";
+
+test("VIA's builder: weekly calendars with their exceptions, trains days on the road, and only boardable stops in Canada of trains that call at Toronto", () => {
+  const { out, counts } = packed("via", { feed_info: ["feed_lang,feed_end_date", "en,@40"], routes: [ROUTES, "r,VIA Rail,Montréal - Toronto,2,FFCB06", "b,VIA Rail,Air Connect,3,FFCB06"],
+    stops: [STOPS, "1,Toronto,43.645,-79.38,America/Toronto", "2,Cobourg,43.968,-78.172,America/Toronto", "3,Montréal,45.5,-73.566,America/Toronto", "4,New York,40.75,-73.99,America/New_York", "7,Niagara Falls Station,43.1097,-79.0548,America/New_York", "8,Niagara Falls,43.1089,-79.0633,America/New_York", "5,Vancouver,49.27,-123.1,America/Vancouver", "6,Capreol,46.7,-80.9,America/Toronto"],
+    calendar: [CAL, "daily,1,1,1,1,1,1,1,@-30,@30", "once,0,0,0,0,0,0,0,@-30,@30"], calendar_dates: [EXC, "daily,@2,2", "once,@-3,1"],
+    trips: [TRIPS, "r,daily,east,Montréal", "r,daily,west,Toronto", "r,daily,ny,Toronto", "r,once,long,Toronto", "r,daily,other,Montréal", "b,daily,bus,Montréal"],
+    stop_times: [STOPT, "east,10:00:00,10:00:00,1,1,0", "east,11:10:00,11:10:00,2,2,0", "east,15:00:00,15:00:00,3,3,0", "west,18:00:00,18:00:00,3,1,0", "west,23:59:00,24:05:00,2,2,0", "west,25:15:00,25:15:00,1,3,0",
+      "ny,7:00:00,7:00:00,4,1,0", "ny,16:42:00,16:50:00,7,2,0", "ny,17:05:00,17:45:00,8,3,0", "ny,18:00:00,18:00:00,2,4,1", "ny,19:43:00,19:43:00,1,5,0", "long,17:00:00,17:00:00,5,1,0", "long,88:30:00,89:00:00,6,2,0", "long,96:00:00,96:00:00,1,3,0",
+      "other,6:00:00,6:00:00,2,1,0", "other,,,6,2,0", "other,10:00:00,10:00:00,3,3,0", "bus,12:00:00,12:00:00,1,1,0", "bus,13:00:00,13:00:00,3,2,0"] });
+  assert.deepEqual(Object.keys(out).sort(), ["Capreol", "Cobourg", "Montréal", "Niagara Falls", "Union Station"]); assert.deepEqual(out["Niagara Falls"]["0"], ["17:45 to Union Station"], "Ontario's"); assert.deepEqual(out["Union Station"]["0"], ["10:00 from Montréal"], "not the bus");
+  assert.deepEqual(out.Cobourg["0"], ["24:05 to Union Station", "11:10 from Montréal"], "nor the train that lets off only, nor the one that never sees Toronto; after midnight is still last night's service"); assert.equal(out.Cobourg["2"], undefined, "a holiday");
+  assert.deepEqual(out.Capreol, { 0: ["17:00 to Union Station"] }, "three days after it set out"); assert.deepEqual(counts["0"], [3, 1], "in, out: the one from three days ago gets in tonight"); assert.deepEqual(counts["2"], [0, 0]);
+  assert.equal(Object.keys(out.Cobourg).length, 31, "yesterday to the calendar's end, less the holiday");
+});
+
+test("the Northlander's builder: only the train out of a file that calls everything a bus, overnight stops on the right day, and northbound carried on past where the file leaves off", () => {
+  const days = (id, on, to) => { const out = []; for (let k = -9; k <= to; k++) if (on.includes(((k % 7) + 7) % 7)) out.push(`${id},@${k},1`); return out; };
+  const { out, counts } = packed("northlander", { feed_info: ["feed_version", "1/20261221 21:44:22"], routes: [ROUTES, "91,ONTC,Northlander Northbound,3,00214D", "90,ONTC,Northlander Southbound,3,00214D", "101,ONTC,Toronto - North Bay,3,00214D"],
+    stops: [STOPS, "1,TORONTO - UNION STATION TRAIN,43.6448,-79.3804,", "2,GRAVENHURST - TRAIN STATION,44.9213,-79.3708,", "3,SWASTIKA DEPOT,48.1084,-80.1054,", "4,COCHRANE,49.06,-81.0233,"],
+    calendar_dates: [EXC, ...days("n", [0, 3], 10), ...days("s", [1, 4], 60), ...days("bus", [0, 1, 2, 3, 4, 5, 6], 60)], trips: [TRIPS, "91,n,north,COCHRANE", "90,s,south,TORONTO", "101,bus,coach,NORTH BAY"],
+    stop_times: [STOPT, "north,18:30:00,18:30:00,1,1,0", "north,21:18:00,21:18:00,2,2,0", "north,28:13:00,28:13:00,3,3,0", "north,32:22:00,32:22:00,4,4,0", "south,20:50:00,20:50:00,4,1,0", "south,24:35:00,24:35:00,3,2,0", "south,32:02:00,32:02:00,2,3,0", "south,34:55:00,34:55:00,1,4,0", "coach,9:00:00,9:00:00,1,1,0", "coach,13:00:00,13:00:00,2,2,0"] });
+  assert.deepEqual(Object.keys(out).sort(), ["Cochrane", "Gravenhurst", "Kirkland Lake", "Union Station"]);
+  assert.deepEqual([0, 1, 2, 3, 7, 10, 14, 17].map(k => (out["Union Station"][k] || []).join()), ["18:30 from Cochrane", "", "", "18:30 from Cochrane", "18:30 from Cochrane", "18:30 from Cochrane", "18:30 from Cochrane", "18:30 from Cochrane"], "the 14th and 17th day aren't in the file");
+  assert.deepEqual(out.Gravenhurst["2"], ["8:02 to Union Station"], "the morning after it left Cochrane"); assert.deepEqual(out["Kirkland Lake"]["1"], ["4:13 from Cochrane", "24:35 to Union Station"], "4:13 a.m. is the day that's starting; 12:35 a.m. is the night before");
+  assert.deepEqual([counts["0"], counts["2"], counts["6"]], [[1, 0], [0, 1], [0, 0]]); assert.ok(Math.max(...Object.keys(out["Union Station"]).map(Number)) >= 55, "as far as the southbound goes");
+});
+
 test("GO: the timetable that ships covers every station and line, and nothing in it points nowhere", () => {
   const T = JSON.parse(fs.readFileSync(path.join(SITE, "go-times.json"), "utf8"));
   assert.ok(T.stations.length >= 60 && T.lines.length === 8 && T.dates.length >= 14);
@@ -1466,8 +1586,8 @@ files = {"routes": "route_id,route_short_name,route_long_name,route_type,route_c
   "stop_times": "trip_id,departure_time,stop_id,stop_sequence,pickup_type\\nt,10:00:00,UN,1,0\\nt,10:07:00,EX,2,0"}
 with zipfile.ZipFile(d + "/f.zip", "w") as z:
     for n, t in files.items(): z.writestr(n + ".txt", t)
-sys.argv = ["x", d + "/f.zip", d + "/f.zip", d + "/out.json"]; runpy.run_path("tools/build_go_times.py", run_name="__main__")`, dir], { cwd: path.join(__dirname, ".."), encoding: "utf8" });
-  assert.equal(r.status, 1, r.stderr); assert.match(r.stderr, /doesn't look right, nothing written: 2 stations/); assert.equal(fs.readFileSync(out, "utf8"), "old");
+sys.argv = ["x", "go", d + "/f.zip", d + "/f.zip", d + "/out.json"]; runpy.run_path("tools/build_times.py", run_name="__main__")`, dir], { cwd: path.join(__dirname, ".."), encoding: "utf8" });
+  assert.equal(r.status, 1, r.stderr); assert.match(r.stderr, /doesn't look right, nothing written: 1 stations/); assert.equal(fs.readFileSync(out, "utf8"), "old");
   fs.rmSync(dir, { recursive: true });
 });
 

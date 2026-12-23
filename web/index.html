@@ -83,7 +83,7 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 @media (min-height:481px){.going #hint{bottom:calc(var(--sb) + 54px)}}
 @media (max-height:480px){#go{display:none}} /* a phone on its side: the radar needs the height */
 .gob{flex:none;padding:3px 6px;border-radius:6px;background:#00853e;color:#fff;font-weight:800;font-size:12px;letter-spacing:.02em;line-height:1.2}
-.gob.up{background:#0075d2}
+.gobs{flex:none;display:flex;gap:4px}.gob.up{background:#0075d2}.gob.via{background:#ffcb06;color:#1b1b1b}.gob.onr{background:#2f5fb8}
 .lg i{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 5px 0 0;vertical-align:-.5px}
 .lg .on{background:var(--ink);box-shadow:0 0 0 3px #e8f3ee33}
 .lg .off{border:2px solid var(--ink);width:10px;height:10px;opacity:.85}
@@ -108,8 +108,9 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 .bliplbl .stl{fill:var(--warn)}
 .bliplbl .ntl{fill:var(--muted)}
 .buslbl{fill:#a9b8b2;font-size:12px;font-weight:700}
-.gomark{fill:#9fd8b8;font:800 10.5px -apple-system,system-ui,sans-serif}
+.gobox{fill:#06110d;stroke:#00a550;stroke-width:2}.gomark{fill:#9fd8b8;font:800 10.5px -apple-system,system-ui,sans-serif}
 .golbl{fill:#9fd8b8;font-size:12px;font-weight:700}
+.blip.via .gobox{stroke:#d9ab00}.blip.via :is(.gomark,.golbl){fill:#efd98a}.blip.onr .gobox{stroke:#4f7fd6}.blip.onr :is(.gomark,.golbl){fill:#b5cdfa}
 .away .bliplbl{fill:#9fb3ab;font-weight:600}
 
 .sheet{position:absolute;left:10px;right:10px;bottom:calc(var(--sb) + 10px);max-width:480px;margin:0 auto;
@@ -241,10 +242,13 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
     ~20–50 m when moving.</p>
   <p>Train positions are estimated from TTC's next-train times (marked ~).
     Data © Toronto Transit Commission.</p>
-  <p>GO and UP Express: the strip at the bottom is the nearest station with a train in the next two hours; stations in view are
-    drawn as green squares. Tap for its next trains. This is GO's <b>published timetable, not live</b>, so no GO train is drawn on the
-    radar, and a delay, a cancellation or a last-minute bus won't show. Buses already planned in place of trains do: they're
-    never listed as trains, and an amber ✕ says when a line is running buses instead.
+  <p>GO, UP Express, VIA Rail (with Amtrak's train to New York) and the Northlander: the strip at the bottom is the nearest station
+    with a train in the next two hours; stations in view are drawn as squares. Tap for its next trains to and from Toronto. These are
+    <b>published timetables, not live</b>, so none of these trains is drawn on the radar, and a delay, a cancellation or a last-minute
+    bus won't show. Buses GO has already planned in place of trains do: they're never listed as trains, and an amber ✕ says when a line
+    is running buses instead.
+    VIA's timetable: contains information licensed under the
+    <a href="https://open.canada.ca/en/open-government-licence-canada" target="_blank" rel="noopener">Open Government Licence – Canada</a>.
     Data used in this product or service is provided with the permission of Metrolinx. Metrolinx makes no representations or
     warranties of any kind, express or implied, with respect to the Data and assumes no responsibility for the accuracy or currency
     of the data used in this product or service.</p>
@@ -967,37 +971,46 @@ function freqHTML(v) {
     <div class="bar">${(Array.isArray(agos) ? agos : []).map(a => `<i style="left:${(100 - a / HOUR * 100).toFixed(1)}%"></i>`).join("")}</div><div class="ends"><span>1 h ago</span><span>now</span></div></div>`;
 }
 
-// ---- GO Transit and UP Express: the published timetable -----------------------
-// Not live: Metrolinx's live feed needs a key. go-times.json (tools/build_go_times.py, rebuilt with every deploy and once a day)
-// has when trains leave each station, per date, and when GO's buses that do a line's job leave from
-// beside it. Only what runs on rails is listed as a train.
+// ---- the other railways: GO and UP Express, VIA, the Northlander, by published timetable -----------------------
+// Not live: Metrolinx's live feed needs a key, VIA has none for others to use. The files (tools/build_times.py, rebuilt with every deploy
+// and once a day) have when trains to and from Toronto leave each station, per date, and when GO's buses that do a line's job leave from
+// beside it. Only what runs on rails is listed as a train. T: the timetable, down: it didn't load.
+const RAILS = [
+  { file: "go-times.json", tag: "GO", name: "GO", whose: "GO's" },
+  { file: "via-times.json", tag: "VIA", name: "VIA", whose: "VIA's", seat: true }, // seat: a ticket is for one train
+  { file: "northlander-times.json", tag: "ONR", name: "Northlander", whose: "the Northlander's", seat: true },
+];
 const GO_SOON = 120;    // min: the station offered is the nearest with a train this soon…
-const GO_REACH = 5000;  // m: …unless that's further than this, or 1½ times as far as the nearest
+const GO_REACH = 5000;  // m: …unless that's further than this, or 1½ times as far as the nearest (out of town, where some see a train a day: any)
+const GO_SAME = 500;    // m: two railways' stations this close are one
 const GO_DRIVE = 60;    // min: a station further off than this by car isn't offered
 const GO_GAP = 60;      // …and buses are mentioned where the next train is further off than this
 const GO_OLD_DAYS = 21; // a timetable this old says so
 const GO_DAY_MS = 864e5, GO_NIGHT = 240; // trains up to 4 a.m. belong to the night before
-let goT = null, goAt = 0, goDown = false;
+let goAt = 0;
 async function goLoad() { // kept for the visit, fetched again every few hours
   if (Date.now() - goAt < 4 * 3600e3) return;
   goAt = Date.now();
-  try {
-    const r = await fetch("go-times.json", { cache: "no-cache" }); if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    goT = await r.json(); goDown = false;
-  } catch { goDown = !goT; goAt = Date.now() - 3.9 * 3600e3; }
-  if (last) {
-    goPlace(last); if (sel && sel.kind === "go") sel = last.stns.find(st => st.id === sel.id) || null;
-    redraw(); showStatus();
-  }
+  await Promise.all(RAILS.map(async r => {
+    try {
+      const res = await fetch(r.file, { cache: "no-cache" }); if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      r.T = await res.json(); r.down = false;
+    } catch { r.down = !r.T; goAt = Date.now() - 3.9 * 3600e3; }
+    if (last) {
+      goPlace(last); if (sel && sel.kind === "go") sel = last.stns.find(st => st.id === sel.id) || null;
+      redraw(); showStatus();
+    }
+  }));
 }
 function goNow() { // Toronto's date (as UTC midnight, ms) and minutes past midnight there
   const f = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date()).map(x => [x.type, +x.value]));
   return { day: Date.UTC(f.year, f.month - 1, f.day), min: f.hour * 60 + f.minute };
 }
-const goDate = (day, k) => goT.dates.indexOf(new Date(day + k * GO_DAY_MS).toISOString().slice(0, 10).replace(/-/g, ""));
-const goToday = now => goDate(now.day, now.min < GO_NIGHT ? -1 : 0); // the service day under way
+const goDate = (T, day, k) => T.dates.indexOf(new Date(day + k * GO_DAY_MS).toISOString().slice(0, 10).replace(/-/g, ""));
+const goToday = (T, now) => goDate(T, now.day, now.min < GO_NIGHT ? -1 : 0); // the service day under way
 // How long a drive is, about: worked out here, so where you are isn't sent to anyone. 9 min plus 1 min for each straight-line km is within
 // 8 min on average of 86 real drives between Ontario towns and GO stations, except across a lake: then it's by way of the shore.
+const UNION = { lat: 43.6452, lon: -79.3806 };
 const LAKES = [ // [middle of the lake, the ways round it]
   [[[43.30, -79.74], [43.42, -79.58], [43.58, -79.42], [43.60, -79.27], [43.72, -79.08], [43.80, -78.80], [43.82, -78.20], [43.60, -77.60], [43.30, -77.60], [43.30, -79.07], [43.23, -79.40], [43.26, -79.70]], [[43.31, -79.83]]], // Ontario
   [[[44.28, -79.48], [44.38, -79.52], [44.50, -79.45], [44.55, -79.38], [44.45, -79.22], [44.33, -79.28], [44.28, -79.40]], [[44.18, -79.56], [44.63, -79.40]]], // Simcoe
@@ -1009,39 +1022,50 @@ function driveMin(p, q) {
   const lake = LAKES.find(([shore]) => shore.some((c, i) => crosses(a, b, c, shore[(i + 1) % shore.length])));
   return 9 + (lake ? Math.min(...lake[1].map(w => meters(p, at(w)) + meters(at(w), q))) : meters(p, q)) / 1000;
 }
-// stations you could get to: d metres away, drive minutes by car (0 where you'd walk)
+// stations you could get to: d metres away, drive minutes by car (0 where you'd walk); at: each railway there, with its days
 function goPlace(found) {
-  found.stns = !goT ? [] : goT.stations.map(([id, name, lat, lon, days]) => {
-    const p = { kind: "go", id, name, lat, lon, days }, d = meters(found.pos, p);
-    return { ...p, d, drive: d < FAR_M ? 0 : driveMin(found.pos, p) };
-  }).filter(st => st.drive <= GO_DRIVE).sort(byDist);
+  const now = goNow(), all = [];
+  for (const r of RAILS) if (r.T && goToday(r.T, now) >= 0) for (const [id, name, lat, lon, days] of r.T.stations) {
+    const st = all.find(st => meters(st, { lat, lon }) < GO_SAME);
+    if (st) st.at.push({ r, days }); else all.push({ kind: "go", id, name, lat, lon, tag: id === "PA" ? "UP" : r.tag, at: [{ r, days }] });
+  }
+  for (const st of all) { st.d = meters(found.pos, st); st.drive = st.d < FAR_M ? 0 : driveMin(found.pos, st); }
+  found.stns = all.filter(st => st.drive <= GO_DRIVE).sort(byDist);
 }
-// What leaves a station from now on, or from when you could be there by car: a row per line and direction, { L, to: toward Union?, trains, buses, over }, each departure
-// { t: minutes from today's midnight, who: where the train goes, or the bus's route }. ran: how many trains call here in this
-// service day, over: none of them still to come.
+// What leaves a station from now on, or from when you could be there by car: a row per line and direction, { r, L, to: toward Union?, trains, buses,
+// ran, over }, each departure { t: minutes from today's midnight, who: where the train goes, or the bus's route, tag }. ran: how many trains
+// call here in this service day, over: none of them still to come.
 function goBoard(st, now = goNow()) {
   const rows = new Map(), from = now.min + st.drive, tonight = (now.min < GO_NIGHT ? 0 : 1440) + GO_NIGHT;
-  for (let k = -1; k <= 7; k++) {
-    const i = goDate(now.day, k); if (i < 0) continue;
-    for (const [l, to, bus, gaps, who] of goT.boards[st.days[i]]) {
-      const key = l * 2 + (to ? 0 : 1); if (!rows.has(key)) rows.set(key, { l, L: goT.lines[l], to, trains: [], buses: [], ran: 0 });
+  for (const { r, days } of st.at) for (let k = -1; k <= 7; k++) {
+    const i = goDate(r.T, now.day, k); if (i < 0) continue;
+    for (const [l, to, bus, gaps, who] of r.T.boards[days[i]]) {
+      const key = RAILS.indexOf(r) * 1000 + l * 2 + (to ? 0 : 1), L = r.T.lines[l], tag = L[0] === "UP Express" ? "UP" : r.tag;
+      if (!rows.has(key)) rows.set(key, { key, r, l, L, to, trains: [], buses: [], ran: 0 });
       const list = rows.get(key)[bus ? "buses" : "trains"]; let t = k * 1440;
-      if (!bus && i === goToday(now)) rows.get(key).ran = gaps.length;
-      gaps.forEach((g, n) => { t += g; if (t >= from) list.push({ t, who: goT.names[typeof who === "number" ? who : who[n]] }); });
+      if (!bus && i === goToday(r.T, now)) rows.get(key).ran = gaps.length;
+      gaps.forEach((g, n) => { t += g; if (t >= from) list.push({ t, who: r.T.names[typeof who === "number" ? who : who[n]], tag }); });
     }
   }
-  const all = [...rows.entries()].sort((a, b) => a[0] - b[0]).map(r => r[1]);
-  for (const r of all) { r.trains.sort((a, b) => a.t - b.t); r.buses.sort((a, b) => a.t - b.t); r.over = !r.trains.length || r.trains[0].t >= tonight; }
-  return all;
+  const all = [...rows.values()], first = r => r.trains.length ? r.trains[0].t : Infinity;
+  for (const r of all) { r.trains.sort((a, b) => a.t - b.t); r.buses.sort((a, b) => a.t - b.t); r.over = first(r) >= tonight; }
+  // GO's lines in their own order; VIA's by which goes next, trains to Toronto first
+  return all.sort((a, b) => a.r === b.r && a.r.seat && a.to === b.to && first(a) !== first(b) ? first(a) - first(b) : a.r === b.r && a.r.seat && a.to !== b.to ? b.to - a.to : a.key - b.key);
 }
 function goNext(rows) { // the next train; with no streetcar or subway around you're out of town, so the next one to Toronto
   const home = last.top.length ? [] : rows.filter(r => r.to);
   return (home.length ? home : rows).map(r => r.trains[0]).filter(Boolean).sort((a, b) => a.t - b.t)[0] || null;
 }
-function goPick(now) { // the station to offer: the nearest you could soon leave from by train
-  const reach = Math.max(GO_REACH, 1.5 * last.stns[0].d);
-  for (const st of last.stns.filter(st => st.d <= reach)) { const n = goNext(goBoard(st, now)); if (n && n.t - now.min - st.drive <= GO_SOON) return st; }
-  return last.stns[0];
+// The station to offer: the nearest you could soon leave from by train. Out of town, where the nearest may see a train a day, the one that gets
+// you to Toronto soonest (a minute for each km from there), a minute's drive counting for as much as 5 minutes later.
+function goPick(now) {
+  const reach = Math.max(GO_REACH, 1.5 * last.stns[0].d); let best = last.stns[0], least = Infinity;
+  if (last.top.length) return last.stns.find(st => { const n = st.d <= reach && goNext(goBoard(st, now)); return n && n.t - now.min - st.drive <= GO_SOON; }) || best;
+  for (const st of last.stns) {
+    const more = 5 * st.drive + meters(st, UNION) / 1000, n = now.min + st.drive + more < least && goNext(goBoard(st, now));
+    if (n && n.t + more < least) { least = n.t + more; best = st; }
+  }
+  return best;
 }
 const goHalf = t => ((t % 1440) + 1440) % 1440 < 720 ? "am" : "pm";
 const goClock = t => { const m = ((t % 1440) + 1440) % 1440; return `${Math.floor(m / 60) % 12 || 12}:${String(m % 60).padStart(2, "0")}`; };
@@ -1050,42 +1074,43 @@ function goTime(t, now, brief) { // "10:12 pm"; with its day once that's not tod
   return `${far ? (k === 1 && !brief ? "tomorrow " : new Date(now.day + k * GO_DAY_MS).toLocaleDateString("en-CA", { weekday: "short", timeZone: "UTC" }).replace(".", "") + " ") : ""}${goClock(t)} ${goHalf(t)}`;
 }
 const goTimes = (list, now) => list.map((d, i) => i && goHalf(d.t) === goHalf(list[i - 1].t) ? goClock(d.t) : goTime(d.t, now)); // am/pm said once
-const goBadge = st => `<span class="gob${st.id === "PA" ? " up" : ""}">${st.id === "PA" ? "UP" : "GO"}</span>`;
+const goBadge = tag => `<span class="gob ${tag.toLowerCase()}">${tag}</span>`;
+const goAnd = list => list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
 const goShort = who => who.replace(/ (Station|Airport|GO Centre)$/, ""), goName = st => st.name.replace(/ (GO|Station|Airport|GO Centre| Waterfront GO|Innovation District GO)$|^Durham College (?=Oshawa)/g, "").replace(/ Waterfront$/, "");
 const goDrive = st => `${Math.round(st.drive / 5) * 5} min drive`;
 function drawGo() { // the strip at the bottom
   const el = $("#go"); let html = ""; if (last) last.go = null;
   if (last && last.stns && last.stns.length) {
     const now = goNow(), st = last.go = goPick(now), n = goNext(goBoard(st, now));
-    if (goToday(now) >= 0) html = `${goBadge(st)}<span class="gt"><b>${esc(goName(st))}</b> ${st.drive ? "~" + goDrive(st) : fmtDist(st.d)} · </span>${n ? `<span class="gn">sched. <b>${n.t - now.min < 720 ? goClock(n.t) : goTime(n.t, now, true)}</b> </span><span class="gw">→ ${esc(goShort(n.who))}</span>` : `<span class="gn">no trains this week</span>`}`;
+    html = `${goBadge(n ? n.tag : st.tag)}<span class="gt"><b>${esc(goName(st))}</b> ${st.drive ? "~" + goDrive(st) : fmtDist(st.d)} · </span>${n ? `<span class="gn">sched. <b>${n.t - now.min < 720 ? goClock(n.t) : goTime(n.t, now, true)}</b> </span><span class="gw">→ ${esc(goShort(n.who))}</span>` : `<span class="gn">no trains this week</span>`}`;
   }
   setHTML(el, html); el.hidden = !html; document.body.classList.toggle("going", !!html);
 }
 function goCard(st) {
-  const now = goNow(), rows = goBoard(st, now), today = goToday(now), from = now.min + st.drive, m = meters(last.pos, st), here = m <= 100, walk = Math.max(1, Math.round(m * 1.25 / 80));
-  const count = today >= 0 ? goT.counts[goT.union[today]] : [], told = new Set();
-  const list = rows.map(({ l, L, to, trains, buses, ran, over }) => {
-    const next = trains[0], bus = buses.filter(b => b.t - from <= GO_SOON && (!next || b.t < next.t)).slice(0, 2), [n, b] = count[l] || [0, 0];
+  const now = goNow(), rows = goBoard(st, now), from = now.min + st.drive, m = meters(last.pos, st), here = m <= 100, walk = Math.max(1, Math.round(m * 1.25 / 80));
+  const told = new Set(), rails = st.at.map(a => a.r), seat = rails.filter(r => r.seat);
+  const list = rows.map(({ r, l, L, to, trains, buses, ran, over }) => {
+    const count = r.T.counts[r.T.union[goToday(r.T, now)]] || [], next = trains[0], bus = buses.filter(b => b.t - from <= GO_SOON && (!next || b.t < next.t)).slice(0, 2), [n, b] = count[l] || [0, 0];
     const gap = !next || next.t - from > GO_GAP, no = [];
-    if (count.length && !n) no.push("No trains today."); else if (!ran) no.push("None stop here today."); else if (over) no.push(`${st.drive ? "None you'd make" : "No more trains"} ${now.min < GO_NIGHT || now.min >= 1080 ? "tonight" : "today"}.`);
+    if (!ran) no.push(count.length && !n ? "No trains today." : "None stop here today."); else if (over) no.push(`${st.drive ? "None you'd make" : "No more trains"} ${now.min < GO_NIGHT || now.min >= 1080 ? "tonight" : "today"}.`);
     if (gap && bus.length) no.push(`✕ Buses instead: ${goTimes(bus, now).join(", ")} (route ${[...new Set(bus.map(x => x.who))].join(", ")}).`);
-    if (n && b >= 2 * n && !told.has(l)) no.push(`Mostly buses today: ${n} train${n > 1 ? "s" : ""} and ${b} buses from Union.`);
-    told.add(l);
-    if (!next && !ran && n) return ""; // (the end of the line: only trains coming in)
+    if (n && b >= 2 * n && !told.has(L)) no.push(`Mostly buses today: ${n} train${n > 1 ? "s" : ""} and ${b} buses from Union.`);
+    told.add(L);
+    if (!next && !ran && (n || r.seat)) return ""; // (the end of the line: only trains coming in; or a train that isn't daily, with none in the days left)
     const show = over ? trains.slice(0, 1) : trains.filter(x => x.t < (now.min < GO_NIGHT ? 0 : 1440) + GO_NIGHT).slice(0, 3), times = goTimes(show, now);
     return `<div class="gorow"><i style="background:${L[1]}"></i><div>${times.length ? `<span class="tm"><b>${times[0]}</b>${times.slice(1).map(x => `<span> · ${x}</span>`).join("")}</span>` : ""}
       <b>${esc(L[0])}</b> →&nbsp;${esc(next ? goShort(next.who) : to ? "Union" : "outbound")}${no.length ? ` <span class="no">${no.join(" ")}</span>` : ""}</div></div>`;
   }).join("");
-  const skipped = st === last.go && last.stns[0] !== st ? last.stns[0] : null, old = (Date.now() - Date.parse(goT.made)) / GO_DAY_MS > GO_OLD_DAYS;
-  return `${cardHead(goBadge(st), esc(st.name), "")}
+  const skipped = st === last.go && last.stns[0] !== st ? last.stns[0] : null, later = skipped && goNext(goBoard(skipped, now)), old = rails.filter(r => (Date.now() - Date.parse(r.T.got)) / GO_DAY_MS > GO_OLD_DAYS);
+  return `${cardHead(`<span class="gobs">${[st.tag, ...rails.slice(1).map(r => r.tag)].map(goBadge).join("")}</span>`, esc(st.name), "")}
     <div class="sh-id"><span class="chip muted">Timetable, not live</span>${here ? ` <span class="chip ok">✓ At the station</span>` : ""}</div>
     ${here ? "" : `<div class="dirn" data-brg="${bearing(last.pos, st).toFixed(1)}" data-d="${fmtDist(m)}" data-tail="${st.drive ? `about ${goDrive(st)}` : `${walk} min walk`}">
       <div class="row"><svg viewBox="-20 -20 40 40"><path class="arw" d="M0,-17 L12,11 L0,5 L-12,11 Z"/></svg>
       <div class="txt"><span class="you"><i>You:</i> <u></u> <a href="https://maps.apple.com/?daddr=${st.lat},${st.lon}&dirflg=${st.drive ? 'd' : 'w'}" target="_blank" rel="noopener">Maps ↗</a></span>
-      ${skipped ? `<span>${esc(skipped.name)} is nearer (${fmtDist(skipped.d)}), but has no train ${st.drive ? "soon after you'd get there" : "in the next 2 h"}.</span>` : ""}
+      ${skipped ? `<span>${esc(skipped.name)} is nearer (${fmtDist(skipped.d)}), but ${later ? `its next train${!last.top.length && skipped.id !== "UN" ? " to Toronto" : ""}${skipped.drive ? " you could make" : ""} is ${goTime(later.t, now)}` : "has no trains this week"}.</span>` : ""}
       ${st.drive ? `<span>Trains from ${goTime(Math.ceil(from), now)}, when you could be there.</span>` : ""}</div></div></div>`}
     <div style="margin-top:8px">${list || `<div class="gorow"><div>No trains in the next week.</div></div>`}</div>
-    <div class="sh-meta" style="margin-top:6px">From GO's timetable of ${new Date(goT.made).toLocaleDateString("en-CA", { month: "short", day: "numeric", timeZone: "UTC" })}. Delays, cancellations and last-minute buses don't show here.${old ? ` <span style="color:var(--warn)">It's old: GO may have changed it since.</span>` : ""}</div>`;
+    <div class="sh-meta" style="margin-top:6px">From ${goAnd(rails.map((r, i) => `${r.whose}${i ? "" : " timetable"} of ${new Date(r.T.made).toLocaleDateString("en-CA", { month: "short", day: "numeric", timeZone: "UTC" })}`))}. Delays, cancellations and last-minute buses don't show here.${seat.length ? ` ${goAnd(seat.map(r => r.name))} tickets are for one particular train.` : ""}${old.length ? ` <span style="color:var(--warn)">This copy is old: ${goAnd(old.map(r => r.name))} may have changed it since.</span>` : ""}</div>`;
 }
 
 // ---- a ping's findings ------------------------------------------------------
@@ -1214,10 +1239,11 @@ function ringMarks(G, sc) {
 const FAR_M = 3000; // further than you'd walk
 // A marker's picture. Coming toward you: solid dot with a glow · moving away: hollow ring, outlined arrow, grey label ·
 // short turn: dashed amber ring + ↩ (hollow too if it turns back before your stop) · replacement bus: grey ✕ square.
+const goOff = st => st.tag && st.tag.length > 2 ? 20 : 17; // a station's label starts this far from its middle
 function blipHTML(it) {
-  const v0 = it.v; if (v0.kind === "go") return `<g class="blip go" ${it.attr} role="button" aria-label="${esc(v0.name)} timetable" data-n="${it.n}"><circle r="26" fill="transparent"/>${v0 === sel ? `<circle class="selring" r="18"/>` : ""}
-      <rect x="-13" y="-8.5" width="26" height="17" rx="4" fill="#06110d" stroke="#00a550" stroke-width="2"/>
-      <text class="gomark" text-anchor="middle" y="4">${v0.id === "PA" ? "UP" : "GO"}</text>
+  const v0 = it.v, wide = goOff(v0) * 2 - 9; if (v0.kind === "go") return `<g class="blip go ${v0.tag.toLowerCase()}" ${it.attr} role="button" aria-label="${esc(v0.name)} timetable" data-n="${it.n}"><circle r="26" fill="transparent"/>${v0 === sel ? `<circle class="selring" r="18"/>` : ""}
+      <rect class="gobox" x="${-wide / 2}" y="-8.5" width="${wide}" height="17" rx="4"/>
+      <text class="gomark" text-anchor="middle" y="4">${v0.tag}</text>
       <text class="bliplbl golbl"><tspan>${esc(it.base)}</tspan><tspan class="dl" dx="5">${it.dist}</tspan></text></g>`;
   const v = it.v, at = `data-n="${it.n}"`, ring = v === sel ? `<circle class="selring" r="17"/>` : "";
   const lbl = (cls, mark) => `<text class="bliplbl${cls}"><tspan>${esc(it.base)}</tspan>${mark}<tspan class="dl" dx="5">${it.dist}</tspan></text>`;
@@ -1443,9 +1469,9 @@ function place() {
     && !items.some(o => o.x > b.x0 - 12 && o.x < b.x1 + 12 && Math.abs(o.y - (b.y - 5)) < 16) && Math.hypot(Math.max(b.x0, Math.min(0, b.x1)), b.y - 5) > R0 - 8;
   items.forEach(it => {
     if (it.v.kind === "go") { // (they come last: every vehicle's label is placed by now)
-      const y = it.y + 5, side = [false, true].find(l => open({ x0: l ? it.x - 17 - it.lw : it.x + 17, x1: l ? it.x - 17 : it.x + 17 + it.lw, y }));
+      const w = goOff(it.v), y = it.y + 5, side = [false, true].find(l => open({ x0: l ? it.x - w - it.lw : it.x + w, x1: l ? it.x - w : it.x + w + it.lw, y }));
       it.txt.style.display = side == null ? "none" : ""; it.left = !!side; it.ly = 5;
-      if (side != null) boxes.push({ x0: side ? it.x - 17 - it.lw : it.x + 17, x1: side ? it.x - 17 : it.x + 17 + it.lw, y });
+      if (side != null) boxes.push({ x0: side ? it.x - w - it.lw : it.x + w, x1: side ? it.x - w : it.x + w + it.lw, y });
       return;
     }
     it.left = (it.rim && it.x < -8) || it.x + 14 + it.lw > G.w / 2 - 4;
@@ -1459,7 +1485,7 @@ function place() {
   for (const it of items) {
     it.el.setAttribute("transform", `translate(${it.x.toFixed(1)},${it.y.toFixed(1)})`);
     if (it.dir) it.dir.setAttribute("transform", `rotate(${(it.v.heading - H).toFixed(1)})`);
-    const off = it.v.kind === "go" ? 17 : 14; it.txt.setAttribute("x", it.left ? -off : off); it.txt.setAttribute("text-anchor", it.left ? "end" : "start"); it.txt.setAttribute("y", it.ly);
+    const off = it.v.kind === "go" ? goOff(it.v) : 14; it.txt.setAttribute("x", it.left ? -off : off); it.txt.setAttribute("text-anchor", it.left ? "end" : "start"); it.txt.setAttribute("y", it.ly);
   }
   // Ring labels sit straight up from the button, unless a marker or its label is there (the streetcar you're
   // facing usually is): then a little way round the same ring, so the label still reads on its own ring.
@@ -1676,8 +1702,8 @@ function showStatus() { // when the ping was made, how well the phone knows wher
   if (m.busesNear) notes.push(`ignored ${m.busesNear} replacement bus${m.busesNear > 1 ? "es" : ""}`);
   if (m.scDown) notes.push(`<span class="warn">streetcar feed down</span>`);
   if (m.trDown) notes.push(`<span class="warn">train feed down</span>`);
-  if (goDown) notes.push(`<span class="warn">GO timetable didn't load</span>`);
-  else if (goT && goT.stations.length && goToday(goNow()) < 0) notes.push(`<span class="warn">GO timetable out of date</span>`);
+  for (const [what, list] of [["didn't load", RAILS.filter(r => r.down)], ["out of date", RAILS.filter(r => r.T && r.T.stations.length && goToday(r.T, goNow()) < 0)]])
+    if (list.length) notes.push(`<span class="warn">${goAnd(list.map(r => r.name))} timetable${list.length > 1 ? "s" : ""} ${what}</span>`);
   if (pos.acc > GPS_ACC) notes.push(`<span class="warn">rough location: you ±${fmtAcc(pos.acc)}${pos.acc >= ROUGH_ACC ? ". Is Precise Location off? See ⓘ" : ""}</span>`);
   if (pos.staleMin) notes.push(`<span class="warn">your location is ${pos.staleMin} min old${NATIVE ? "" : ", relaunch to refresh"}</span>`);
   $("#status").innerHTML = notes.join(" · ");
@@ -2024,7 +2050,7 @@ $("#sheet").addEventListener("click", e => { if (e.target.closest("[data-close]"
 $("#ride").addEventListener("click", () => { if (ride) { $("#info").hidden = true; feel({ selection: true }); select(RIDE); } });
 $("#go").addEventListener("click", () => { $("#info").hidden = true; feel({ selection: true }); select(last.go); });
 setInterval(() => { // trains leave: the times move on while the page stays open
-  if (document.visibilityState !== "visible" || !last || !goT || reveal) return;
+  if (document.visibilityState !== "visible" || !last || !last.stns.length || reveal) return;
   if (sel && sel.kind === "go") redraw(); else { const was = last.go; drawGo(); if (was !== last.go) render(false); }
 }, 20e3);
 $("#info").addEventListener("click", e => { if (e.target.closest("[data-close]")) $("#info").hidden = true; });

@@ -63,19 +63,20 @@ async function record(page, store) {
 
 // GO's timetable changes daily and what it shows depends on the clock, so tests see none unless they bring their own (go: the
 // timetable, or null for one that won't load; now: what time it is).
-const NO_GO = { made: "2026-12-21", dates: [], lines: [], stations: [], union: [], names: [], boards: [], counts: [] };
+const NO_GO = { made: "2026-12-21", got: "2026-12-21", dates: [], lines: [], stations: [], union: [], names: [], boards: [], counts: [] };
 
 // A phone with optional iOS-style compass permission and/or the iPhone app bridge.
 // taptic: the app's haptic bridge exists, and what the page asks it to play is recorded in __t.haptics, each with the
 // moment it was asked (on the page's animation clock). Defaults to on in the app; can be forced on to show a plain
 // web page never uses it.
 // fixes: what the phone's location watch reports, as [msAfterAsked, lat, lon, accuracyM, ageMs?] (omit = any ask counts as a prompt)
-async function phone(browser, { ios = false, native = false, taptic = native, device = "iPhone 13", reducedMotion = "no-preference", fixes = null, viewport = null, go = NO_GO, now = null } = {}) {
+async function phone(browser, { ios = false, native = false, taptic = native, device = "iPhone 13", reducedMotion = "no-preference", fixes = null, viewport = null, go = NO_GO, via = NO_GO, north = NO_GO, now = null } = {}) {
   const ctx = await browser.newContext({ ...devices[device], reducedMotion, ...(viewport ? { viewport } : {}) });
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
-  await page.route("**/go-times.json", route => go ? route.fulfill({ json: go }) : route.fulfill({ status: 503, body: "" }));
+  for (const [file, T] of [["go", go], ["via", via], ["northlander", north]])
+    await page.route(`**/${file}-times.json`, route => T ? route.fulfill({ json: T }) : route.fulfill({ status: 503, body: "" }));
   if (now) await page.clock.setFixedTime(new Date(now));
   await page.addInitScript(({ ios, native, taptic, fixes }) => {
     window.__t = { geo: 0, perm: 0, haptics: [] };
