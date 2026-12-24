@@ -1323,12 +1323,20 @@ const GO = {
 };
 const SAT = "2027-01-09T10:20:00-05:00";
 const goRows = page => page.$$eval("#sheet .gorow", els => els.map(e => e.textContent.replace(/\s+/g, " ").trim()));
+const cardAt = p => p.evaluate(() => select(last.stns[0])); // as a tap on the nearest station's square does
 const strip = page => page.$eval("#go", e => e.hidden ? "" : e.textContent.replace(/\s+/g, " ").trim());
 
-test("GO: the strip offers the nearest station with its next train, and the card lists trains only, saying which lines are on buses", async () => {
-  const t = await open("king-spadina", { go: GO, now: SAT }), p = t.page;
-  assert.match(await strip(p), /^GO ?Union 1\.2 km · sched\. 10:47 → West Harbour$/, "the next train, not the 10:35 bus");
-  await tapEl(p, "#go"); await p.waitForTimeout(200);
+test("GO: with streetcars around and nowhere set to go, nothing about trains but squares: no strip, no word of a timetable that failed", async () => {
+  const text = p => p.evaluate(() => document.querySelector("#status").textContent + document.querySelector("#hint").textContent);
+  for (const [opts, n] of [[{ go: GO }, 5], [{ go: null }, 5], [{ ...ALL, via: null }, 5], [{ go: GO, cars: [] }, 0]]) { // (last: TTC's feeds have nothing, which isn't being out of town)
+    const t = await (opts.cars ? bound : o => open("king-spadina", o))({ ...opts, now: SAT }), p = t.page; assert.equal(await strip(p), ""); assert.doesNotMatch(await text(p), /GO|VIA|timetable/); assert.equal(await p.$eval("body", b => b.classList.contains("going")), false);
+    if (n) { await p.evaluate(() => { last.meta.away = true; drawGo(); }); assert.equal(await strip(p), "", "nor over 15 km from the subway with streetcars nearer than that"); }
+    assert.equal(await p.evaluate(() => last.top.length), n); await done(t);
+  }
+});
+
+test("GO: a station's card lists trains only, saying which lines are on buses", async () => {
+  const t = await open("king-spadina", { go: GO, now: SAT }), p = t.page; await cardAt(p); await p.waitForTimeout(200);
   const rows = await goRows(p), card = await sheetText(p);
   assert.match(card, /^GO ?Union Station.*Timetable, not live.*You: 1\.2 km E · 19 min walk Maps/);
   assert.match(rows[0], /^11:00 am Lakeshore East → Oshawa$/, "the 10:00 has gone");
@@ -1336,25 +1344,20 @@ test("GO: the strip offers the nearest station with its next train, and the card
   assert.match(rows[2], /Milton → outbound No trains today\. ✕ Buses instead: 10:35 am, 10:55 \(route 21\)\./);
   assert.equal(rows.length, 3);
   assert.match(card, /From GO's timetable of Jan 7\. Delays, cancellations and last-minute buses don't show here\./);
-  assert.equal(await p.$$eval(".blip[data-i]", n => n.length), 5, "still the 5 nearest TTC vehicles");
   await p.clock.setFixedTime(new Date("2027-01-09T10:50:00-05:00")); await p.evaluate(() => redraw()); // the page left open
   assert.match((await goRows(p))[1], /^Lakeshore West → outbound No more trains today\.$/);
-  await closeCard(p); assert.match(await strip(p), /sched\. 11:00 → Oshawa/);
   await done(t);
 });
 
 test("GO: a nearer station with no train soon is passed over, and the card says so", async () => {
-  const t = await phone(browser, { go: GO, now: SAT }), p = t.page; await replay(p, "king-spadina");
-  await p.goto(`${site.url}?lat=43.6362&lon=-79.4780&fixed`); await p.waitForFunction(() => last && !document.querySelector("#go").hidden, null, { timeout: 15000 });
-  assert.match(await strip(p), /^GO ?Exhibition ~15 min drive · sched\. 10:55 → Union$/, "you'd miss the 10:25; Kipling is nearer but has no trains on Saturday");
-  await tapEl(p, "#go"); assert.match(await sheetText(p), /about 15 min drive.*Kipling GO is nearer \(4\.7 km\), but has no trains this week\. Trains from 10:34 am, when you could be there\./);
-  assert.deepEqual(t.errors, []); await t.ctx.close();
+  const t = await away([44.608, -79.42], { go: { ...OUT, stations: [...OUT.stations, ["OR", "Orillia GO", 44.6, -79.42, [5, 5]]] } }), p = t.page;
+  assert.match(await strip(p), /^GO ?Allandale ~45 min drive · sched\. 11:20 → Union$/, "you'd miss the 10:40; Orillia's is nearer but sees no trains");
+  await tapEl(p, "#go"); assert.match(await sheetText(p), /about 45 min drive.*Orillia GO is nearer \(890 m\), but has no trains this week\. Trains from 11:03 am, when you could be there\./); await done(t);
 });
 
 test("GO: after midnight the night's last trains are still there; a weekday line on buses at midday says when its train is", async () => {
-  const t = await open("king-spadina", { go: GO, now: "2027-01-09T00:15:00-05:00" }), p = t.page;
-  assert.match(await strip(p), /Union 1\.2 km · sched\. 12:40 → West Harbour/);
-  await tapEl(p, "#go"); let rows = await goRows(p);
+  const to = await bound({ go: { ...OUT, ...CALLS }, now: "2027-01-09T00:15:00-05:00", cars: [] }, YOU, TO_EX); assert.match(await strip(to.page), /^GO ?Union 1\.2 km · sched\. 12:40 → West Harbour$/); await done(to);
+  const t = await open("king-spadina", { go: GO, now: "2027-01-09T00:15:00-05:00" }), p = t.page; await cardAt(p); let rows = await goRows(p);
   assert.match(rows[0], /^10:00 am Lakeshore East → Oshawa No more trains tonight\.$/); assert.match(rows[1], /^12:40 am Lakeshore West → West Harbour$/);
   await p.clock.setFixedTime(new Date("2027-01-08T09:30:00-05:00")); await p.evaluate(() => redraw()); rows = await goRows(p);
   assert.match(rows[2], /^4:10 pm Milton → Milton ✕ Buses instead: 9:45 am, 10:15 \(route 21\)\. Mostly buses today: 1 train and 2 buses from Union\.$/);
@@ -1365,7 +1368,7 @@ test("GO: a station in view is a green square on the radar: it opens the timetab
   const near = JSON.parse(JSON.stringify(GO)); near.stations[1][2] = 43.6464; near.stations[1][3] = -79.3963; // put one 130 m away
   const t = await open("king-spadina", { go: near, now: SAT, native: true }), p = t.page;
   const at = await p.evaluate(() => { const it = view.items.find(i => i.v.kind === "go"); return { n: view.items.filter(i => i.v.kind === "go").length, r: Math.hypot(it.x, it.y), want: radiusOf(view.sc, it.v.d), top: last.top.length }; });
-  assert.equal(at.n, 1, "Union, off the edge, isn't drawn"); assert.equal(at.top, 5); assert.ok(Math.abs(at.r - at.want) < 0.5, "on the ring for its distance");
+  assert.equal(at.n, 1, "Union, off the edge, isn't drawn"); assert.equal(at.top, 5); assert.equal(await strip(p), "", "the square is all there is until it's tapped"); assert.ok(Math.abs(at.r - at.want) < 0.5, "on the ring for its distance");
   assert.deepEqual(await p.evaluate(() => { __t.haptics = []; const was = feel, sent = []; feelReveal = items => sent.push(...items.map(it => it.v.kind)); show({ ...last }); return sent.filter(k => k === "go"); }), [], "no tap for a station");
   await p.evaluate(() => select(last.stns[0])); assert.match(await sheetText(p), /^GO ?Exhibition GO/); await closeCard(p);
   await p.$eval('.blip[data-s="0"]', el => el.dispatchEvent(new MouseEvent("click", { bubbles: true }))); await p.waitForTimeout(200);
@@ -1375,14 +1378,14 @@ test("GO: a station in view is a green square on the radar: it opens the timetab
 });
 
 test("GO: a timetable that won't load, has run out or is old says so, and the radar works regardless", async () => {
-  const status = p => p.$eval("#status", e => e.textContent), down = await open("king-spadina", { go: null });
-  assert.match(await status(down.page), /GO timetable didn't load/); assert.equal(await strip(down.page), ""); assert.equal(await down.page.$$eval(".blip[data-i]", n => n.length), 5); await done(down);
-  const out = await open("king-spadina", { go: GO, now: "2027-03-01T10:00:00-05:00" });
+  const status = p => p.$eval("#status", e => e.textContent), down = await bound({ go: null }, YOU, OAK);
+  assert.match(await status(down.page), /GO timetable didn't load/); assert.equal(await strip(down.page), ""); assert.equal(await down.page.$$eval(".blip[data-i]", n => n.length), 3); await done(down);
+  const out = await bound({ go: GO, now: "2027-03-01T10:00:00-05:00" }, YOU, OAK);
   assert.match(await status(out.page), /GO timetable out of date/); assert.equal(await strip(out.page), ""); await done(out);
   const old = await open("king-spadina", { go: { ...GO, made: "2026-12-01", got: "2026-12-02" }, now: SAT });
-  await tapEl(old.page, "#go"); assert.match(await sheetText(old.page), /timetable of Dec 1\..*This copy is old: GO may have changed it since\./); await done(old);
+  await cardAt(old.page); assert.match(await sheetText(old.page), /timetable of Dec 1\..*This copy is old: GO may have changed it since\./); await done(old);
   const quiet = await open("king-spadina", { go: { ...GO, made: "2026-12-01" }, now: SAT }); // (unchanged for weeks, but fetched yesterday)
-  await tapEl(quiet.page, "#go"); assert.doesNotMatch(await sheetText(quiet.page), /old/); await done(quiet);
+  await cardAt(quiet.page); assert.doesNotMatch(await sheetText(quiet.page), /old/); await done(quiet);
 });
 
 // Out of town: what's worth showing is what you could get to. (Orillia, 34 km from Allandale Waterfront; the streetcars are 100 km off.)
@@ -1455,26 +1458,28 @@ const NORTH = { made: "2026-12-21", got: "2027-01-08", dates: GO.dates, names: [
   stations: [["N1", "Union Station", 43.6449, -79.3805, [0, 1]], ["N2", "Gravenhurst", 44.9214, -79.3708, [2, 3]], ["N3", "Cochrane", 49.06, -81.0233, [4, 1]]],
   boards: [[DEP(0, 0, 0, [hm(18, 30)], 0)], [], [DEP(0, 0, 0, [hm(21, 18)], 0)], [DEP(1, 1, 0, [hm(8, 2)], 1)], [DEP(1, 1, 0, [hm(20, 50)], 1)]], counts: [[[1, 0], [0, 0]], [[0, 0], [1, 0]]], union: [0, 1] };
 const ALL = { go: OUT, via: VIA, north: NORTH };
+// …with where their trains call, for a trip to Oshawa, where both stop
+const OSH = VIA.stations.findIndex(s => /Oshawa/.test(s[1])), BOTH = { go: { ...OUT, calls: [[0], [2], [1], [], [4]] }, via: { ...VIA, calls: VIA.names.map(n => n === "Union Station" ? [0] : n === "Vancouver" ? [] : [OSH]) }, north: { ...NORTH, calls: [[], []] } }, OSHAWA = { name: "Oshawa", lat: 43.8708, lon: -78.8848 };
 
 test("Union is one station for GO, VIA and the Northlander: one marker, one card, each train under its own railway's name", async () => {
   const t = await open("king-spadina", { ...ALL, now: SAT }), p = t.page;
   assert.equal(await p.evaluate(() => last.stns.filter(s => /Union/.test(s.name)).length), 1);
-  assert.match(await strip(p), /^VIA ?Union 1\.2 km · sched\. 10:38 → Ottawa$/, "the next train out, whoever runs it");
-  await tapEl(p, "#go"); const card = await sheetText(p), rows = await goRows(p);
+  await cardAt(p); const card = await sheetText(p), rows = await goRows(p);
   assert.match(card, /^GO ?VIA ?ONR ?Union Station/); assert.deepEqual(rows.map(r => r.replace(/^[\d:]+ [ap]m( · [\d:]+( pm)?)* /, "").split(" →")[0]), ["Lakeshore East", "Lakeshore West", "Milton", "VIA", "VIA"]);
   assert.match(rows[3], /^10:38 am · 1:23 pm VIA → Ottawa$/, "VIA's by which goes next"); assert.match(rows[4], /^11:38 am · 3:23 pm VIA → Montréal Trains 64\/664 · 66$/, "by the numbers VIA's tracker goes by");
   assert.match(card, /From GO's timetable of Jan 7, VIA's of Nov 20 and the Northlander's of Dec 21\..*VIA and Northlander tickets are for one particular train\./); assert.doesNotMatch(card, /old/, "VIA's hasn't changed since November; the copy is from yesterday");
   await p.clock.setFixedTime(new Date("2027-01-08T09:50:00-05:00")); await p.evaluate(() => redraw()); const fri = await goRows(p);
   assert.ok(fri.some(r => /^9:55 am VIA → Vancouver$/.test(r)), fri.join("\n")); assert.ok(fri.some(r => /^6:30 pm Northlander → Cochrane$/.test(r)));
-  assert.ok(fri.some(r => /^tomorrow 11:38 am VIA → Montréal Train 64\/664 No trains today\.$/.test(r)), "a train that isn't daily says so"); await closeCard(p);
-  await p.clock.setFixedTime(new Date("2027-01-09T10:46:00-05:00")); await p.evaluate(() => redraw()); assert.match(await strip(p), /^GO ?Union/); await done(t);
+  assert.ok(fri.some(r => /^tomorrow 11:38 am VIA → Montréal Train 64\/664 No trains today\.$/.test(r)), "a train that isn't daily says so"); await done(t);
+  const o = await bound({ ...BOTH, now: SAT, cars: [] }, YOU, OSHAWA), q = o.page; assert.match(await strip(q), /^VIA ?Union 1\.2 km · sched\. 10:38 → Ottawa$/, "on the way somewhere both go: the next train, whoever runs it");
+  await q.clock.setFixedTime(new Date("2027-01-09T10:46:00-05:00")); await q.evaluate(() => redraw()); assert.match(await strip(q), /^GO ?Union 1\.2 km · sched\. 11:00 → Oshawa$/); await done(o);
 });
 
 test("a station's card links to each railway's own live page there, in a new window", async () => {
   const links = p => p.$$eval("#sheet .golive a", as => as.map(a => [a.textContent, a.href, a.target, a.offsetHeight >= 34])), GOS = "https://www.gotransit.com/en/find-a-station-or-stop/";
   const go = JSON.parse(JSON.stringify(OUT)); go.stations.push(["PA", "Pearson Airport", 43.6776, -79.6246, [7, 7]]); go.boards[0].push(DEP(3, 0, 0, [hm(10, 30)], 5)); go.boards[1].push(DEP(3, 0, 0, [hm(10, 30)], 5)); go.boards.push([DEP(3, 1, 0, [hm(10, 30)], 0)]); go.names.push("Pearson Airport");
   const VIAS = ["VIA live ↗", "https://tsimobile.viarail.ca/", "_blank", true], UPS = ["UP live ↗", "https://www.upexpress.com/en?tab=departures", "_blank", true];
-  const t = await open("king-spadina", { ...ALL, go, now: SAT }), p = t.page; await tapEl(p, "#go");
+  const t = await open("king-spadina", { ...ALL, go, now: SAT }), p = t.page; await cardAt(p);
   assert.deepEqual(await links(p), [["GO live ↗", GOS + "un/routes-departures", "_blank", true], UPS, VIAS, ["Northlander updates ↗", "https://www.ontarionorthland.ca/en/travel/service-updates", "_blank", true]]);
   assert.match(await sheetText(p), /To confirm a Northlander, call 1-800-461-8558\./); assert.equal(await p.$eval('#sheet a[href^="tel:"]', a => a.href), "tel:18004618558");
   for (const [name, want] of [["Kipling GO", [["GO live ↗", GOS + "kp/routes-departures", "_blank", true]]], ["Pearson Airport", [UPS]], ["Oshawa", [["GO live ↗", GOS + "os/routes-departures", "_blank", true], VIAS]]]) {
@@ -1483,9 +1488,9 @@ test("a station's card links to each railway's own live page there, in a new win
 });
 
 test("one railway's timetable failing or running out leaves the others up, and the top line names it", async () => {
-  const status = p => p.$eval("#status", e => e.textContent), t = await open("king-spadina", { ...ALL, via: null, now: SAT });
+  const status = p => p.$eval("#status", e => e.textContent), t = await bound({ ...BOTH, via: null, now: SAT, cars: [] }, YOU, OSHAWA);
   assert.match(await status(t.page), /· VIA timetable didn't load/); assert.match(await strip(t.page), /^GO ?Union/); await tapEl(t.page, "#go"); assert.doesNotMatch(await sheetText(t.page), /VIA/); await done(t);
-  const two = await open("king-spadina", { ...ALL, go: { ...GO, dates: ["20261201", "20261202"] }, north: { ...NORTH, dates: ["20261201", "20261202"] }, now: SAT });
+  const two = await bound({ ...BOTH, go: { ...GO, dates: ["20261201", "20261202"] }, north: { ...NORTH, dates: ["20261201", "20261202"] }, now: SAT, cars: [] }, YOU, OSHAWA);
   assert.match(await status(two.page), /· GO and Northlander timetables out of date/); assert.match(await strip(two.page), /^VIA ?Union/); await done(two);
 });
 
@@ -1900,6 +1905,10 @@ test("destination: stations stay only if a train from there goes, with just the 
   // a station by car is for when nothing else goes there: here the 504 does, until there are none
   const far = { ...go, stations: go.stations.map(s => s[0] === "UN" ? ["UN", s[1], 43.6905, -79.3953, s[4]] : s) }, by = { name: "The Bandshell", lat: 43.640, lon: -79.4195 }, by504 = [car(4421, 504, "504_1_504", kingAt(8))];
   const w = await bound({ go: far, now: SAT, cars: by504 }, YOU, by); assert.deepEqual([await seen(w.page), await strip(w.page)], [[4421], ""]); await done(w);
+  // …and one on foot only if it's no further than you'd walk for the streetcar: Union is 1.2 km off, the 504's stop right here
+  const walk = await bound({ go, now: SAT, cars: by504 }, YOU, by); assert.deepEqual([await seen(walk.page), await strip(walk.page)], [[4421], ""]); await done(walk);
+  const close = { ...go, stations: go.stations.map(s => s[0] === "UN" ? ["UN", s[1], 43.6500, -79.3953, s[4]] : s) }, c = await bound({ go: close, now: SAT, cars: by504 }, YOU, by);
+  assert.deepEqual(await seen(c.page), [4421]); assert.match(await strip(c.page), /^GO ?Union 500 m · sched\. 10:47 → West Harbour$/, "both, when both are handy"); await done(c);
   const n = await bound({ go: far, now: SAT, cars: [] }, YOU, by); assert.match(await strip(n.page), /^GO ?Union ~\d+ min drive/); await done(n);
   // from Orillia, to Union: only Allandale, by its Toronto train, not Oshawa's; to Oshawa: no train goes there from up here
   const o = await bound({ go, now: SAT, cars: [] }, [44.608, -79.42], { name: "Union", lat: 43.6455, lon: -79.381 }); assert.match(await strip(o.page), /^GO ?Allandale ~45 min drive · sched\. 11:20 → Union$/); await done(o);

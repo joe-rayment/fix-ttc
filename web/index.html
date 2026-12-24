@@ -278,8 +278,9 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
     ~20–50 m when moving.</p>
   <p>Train positions are estimated from TTC's next-train times (marked ~).
     Data © Toronto Transit Commission.</p>
-  <p>GO, UP Express, VIA Rail (with Amtrak's train to New York) and the Northlander: the strip at the bottom is the nearest station
-    with a train in the next two hours; stations in view are drawn as squares. Tap for its next trains to and from Toronto. These are
+  <p>GO, UP Express, VIA Rail (with Amtrak's train to New York) and the Northlander: stations in view are drawn as squares; tap one for its
+    next trains to and from Toronto. A station and its next train are named at the bottom only if you've set a destination one goes to, or
+    you're out of town. These are
     <b>published timetables, not live</b>, so none of these trains is drawn on the radar, and a delay, a cancellation or a last-minute
     bus won't show: each card links to the railway's own live page, which has the last word. Buses GO has already planned in place of trains do: they're never listed as trains, and an amber ✕ says when a line
     is running buses instead.
@@ -564,7 +565,8 @@ function getOff(all, pos, to, board = all) {
 const GONE_M = 100; // this far past your stop, it has gone (nearer, it may be standing there: GPS can be that far out)
 function gone(all, k, v) { const go = alongTo(all, v, k); return go == null ? nearestIdx(all, v).i > k : go < -GONE_M; }
 // Rides whose stop is much further from you than another's, or further than you'd walk, aren't worth it
-function handy(list) { const least = Math.min(...list.map(v => v.off.on)); return list.filter(v => v.off.on <= Math.min(FAR_M, Math.max(WALK_M, 1.5 * least))); }
+const walkFor = least => Math.min(FAR_M, Math.max(WALK_M, 1.5 * least));
+function handy(list) { const most = walkFor(Math.min(...list.map(v => v.off.on))); return list.filter(v => v.off.on <= most); }
 // At the end of a line the ride you want is still on its way in: it turns round and goes. all: the trip coming in, out: the one going out
 function turnsFor(all, pos, to, out, board) {
   const off = out && meters(all[all.length - 1], out[0]) < END_M && getOff(out, pos, to, board);
@@ -1048,9 +1050,8 @@ const RAILS = [
   { file: "northlander-times.json", tag: "ONR", name: "Northlander", whose: "the Northlander's", seat: true, live: () => ["Northlander updates", "https://www.ontarionorthland.ca/en/travel/service-updates"] },
 ];
 const UP_LIVE = ["UP live", "https://www.upexpress.com/en?tab=departures"];
-const GO_SOON = 120;    // min: the station offered is the nearest with a train this soon…
-const GO_REACH = 5000;  // m: …unless that's further than this, or 1½ times as far as the nearest (out of town, where some see a train a day: any)
-const GO_WAIT = 720;    // min: with a destination set, a station whose next train there is further off than this is shown only if there's nothing else
+const GO_SOON = 120;    // min: with a destination set, a station counts beside streetcars and subways if a train goes there this soon…
+const GO_WAIT = 720;    // min: …and with none of those, one whose next train there is further off than this is shown only if there's nothing else
 const GO_SAME = 500;    // m: two railways' stations this close are one
 const GO_DRIVE = 60;    // min: a station further off than this by car isn't offered
 const GO_GAP = 60;      // …and buses are mentioned where the next train is further off than this
@@ -1103,9 +1104,14 @@ function goPlace(found) {
   found.stns = all.filter(st => st.drive <= GO_DRIVE).sort(byDist);
   if (!found.to) return;
   for (const st of found.stns) { st.to = found.to; st.wait = Math.min(...goBoard(st, now).flatMap(r => r.trains.slice(0, 1)).map(d => d.t)) - now.min - st.drive; } // until the next train there
-  // with a streetcar or subway going there, only stations you can walk to; else one hours away if nothing goes sooner, days away if that's all there is
-  const soon = [GO_SOON, GO_WAIT, 1e6].map(w => found.stns.filter(st => st.wait <= w)); found.stns = found.top.length ? soon[0].filter(st => !st.drive) : soon.find(l => l.length) || [];
+  // with a streetcar or subway going there, only stations no further than you'd walk for one of those (see handy); else one hours away if nothing
+  // goes sooner, days away if that's all there is
+  const soon = [GO_SOON, GO_WAIT, 1e6].map(w => found.stns.filter(st => st.wait <= w)), least = Math.min(...found.top.map(v => v.off.on));
+  found.stns = found.top.length ? soon[0].filter(st => st.d <= walkFor(least)) : soon.find(l => l.length) || [];
 }
+// Whether these trains are what you're after: you've said where you're going, or you're out of town (TTC's feeds being down isn't that).
+// If not, stations in view are squares on the radar and that's all.
+const goWanted = () => last.to || (last.meta.away && !last.top.length);
 // Where a train that still calls at those stations (their places in the timetable's list) gets you: the one nearest the destination, as in getOff
 function goAlight(T, st, calls) {
   let off = null, least = Math.min(WALK_M, meters(st, st.to));
@@ -1142,11 +1148,10 @@ function goNext(rows) { // the next train; with no streetcar or subway around yo
   const home = last.top.length || last.to ? [] : rows.filter(r => r.to);
   return (home.length ? home : rows).map(r => r.trains[0]).filter(Boolean).sort((a, b) => a.t - b.t)[0] || null;
 }
-// The station to offer: the nearest you could soon leave from by train. Out of town, where the nearest may see a train a day, the one that gets
-// you to Toronto (or your destination) soonest (a minute for each km from there), a minute's drive counting for as much as 5 minutes later.
+// The station to offer: beside streetcars or subways that go there too, the nearest. With none, and the nearest perhaps seeing a train a day, the one
+// that gets you to Toronto (or your destination) soonest (a minute for each km from there), a minute's drive counting for as much as 5 minutes later.
 function goPick(now) {
-  const reach = Math.max(GO_REACH, 1.5 * last.stns[0].d); let best = last.stns[0], least = Infinity;
-  if (last.top.length) return last.stns.find(st => { const n = st.d <= reach && goNext(goBoard(st, now)); return n && n.t - now.min - st.drive <= GO_SOON; }) || best;
+  let best = last.stns[0], least = Infinity; if (last.top.length) return best;
   for (const st of last.stns) {
     const more = 5 * st.drive + meters(st, last.to || UNION) / 1000, n = now.min + st.drive + more < least && goNext(goBoard(st, now));
     if (n && n.t + more < least) { least = n.t + more; best = st; }
@@ -1164,9 +1169,9 @@ const goBadge = tag => `<span class="gob ${tag.toLowerCase()}">${tag}</span>`;
 const goAnd = list => list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
 const goShort = who => who.replace(/ (Station|Airport|GO Centre)$/, ""), goName = st => st.name.replace(/ (GO|Station|Airport|GO Centre| Waterfront GO|Innovation District GO)$|^Durham College (?=Oshawa)/g, "").replace(/ Waterfront$/, "");
 const goDrive = st => `${Math.round(st.drive / 5) * 5} min drive`;
-function drawGo() { // the strip at the bottom
+function drawGo() { // the strip at the bottom, when it has something to do with you
   const el = $("#go"); let html = ""; if (last) last.go = null;
-  if (last && last.stns && last.stns.length) {
+  if (last && last.stns && last.stns.length && goWanted()) {
     const now = goNow(), st = last.go = goPick(now), n = goNext(goBoard(st, now));
     html = `${goBadge(n ? n.tag : st.tag)}<span class="gt"><b>${esc(goName(st))}</b> ${st.drive ? "~" + goDrive(st) : fmtDist(st.d)} · </span>${n ? `<span class="gn">sched. <b>${n.t - now.min < 720 ? goClock(n.t) : goTime(n.t, now, true)}</b> </span><span class="gw">→ ${esc(goShort(n.who))}</span>` : `<span class="gn">no trains this week</span>`}`;
   }
@@ -1229,7 +1234,7 @@ async function gather(pos, feed) {
   await fillHeadings([...top, ...close]).catch(() => {}); keepTrack();
   await Promise.all([describeStreetcars(pos, top.filter(v => v.kind === "sc"), fleet), describeStreetcars(pos, close, fleet)].map(p => p.catch(() => {})));
   const reach = Math.max(top.length ? far * 1.2 : 0, 500); // replacement buses this near are counted in the status line
-  return { pos, to, top, close, meta: { lost: lost.filter(c => c.kind === "sc" && c.d <= far).length, busesNear: buses.filter(b => b.d <= reach).length, scDown: !sc, trDown: !tr } };
+  return { pos, to, top, close, meta: { lost: lost.filter(c => c.kind === "sc" && c.d <= far).length, busesNear: buses.filter(b => b.d <= reach).length, scDown: !sc, trDown: !tr, away: lines.every(l => l.near > TTC_M) } }; // away: out of town
 }
 
 // ---- full-screen radar ----------------------------------------------------
@@ -1804,7 +1809,7 @@ function showStatus() { // when the ping was made, how well the phone knows wher
   if (m.lost) notes.push(`left out ${m.lost} car${m.lost > 1 ? "s" : ""} on no trip`);
   if (m.scDown) notes.push(`<span class="warn">streetcar feed down</span>`);
   if (m.trDown) notes.push(`<span class="warn">train feed down</span>`);
-  for (const [what, list] of [["didn't load", RAILS.filter(r => r.down)], ["out of date", RAILS.filter(r => r.T && r.T.stations.length && goToday(r.T, goNow()) < 0)]])
+  if (goWanted()) for (const [what, list] of [["didn't load", RAILS.filter(r => r.down)], ["out of date", RAILS.filter(r => r.T && r.T.stations.length && goToday(r.T, goNow()) < 0)]])
     if (list.length) notes.push(`<span class="warn">${goAnd(list.map(r => r.name))} timetable${list.length > 1 ? "s" : ""} ${what}</span>`);
   if (pos.acc > GPS_ACC) notes.push(`<span class="warn">rough location: you ±${fmtAcc(pos.acc)}${pos.acc >= ROUGH_ACC ? ". Is Precise Location off? See ⓘ" : ""}</span>`);
   if (pos.staleMin) notes.push(`<span class="warn">your location is ${pos.staleMin} min old${NATIVE ? "" : ", relaunch to refresh"}</span>`);
