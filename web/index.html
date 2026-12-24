@@ -83,7 +83,8 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 @media (min-height:481px){.going #hint{bottom:calc(var(--sb) + 54px)}}
 @media (max-height:480px){#go{display:none}} /* a phone on its side: the radar needs the height */
 .gob{flex:none;padding:3px 6px;border-radius:6px;background:#00853e;color:#fff;font-weight:800;font-size:12px;letter-spacing:.02em;line-height:1.2}
-.gobs{flex:none;display:flex;gap:4px}.gob.up{background:#0075d2}.gob.via{background:#ffcb06;color:#1b1b1b}.gob.onr{background:#2f5fb8}
+.golive{margin-bottom:2px}.golive a{padding:9px 12px;border-radius:999px;border:1px solid #2f6b55;color:var(--sonar);font-size:14px;font-weight:700;line-height:1.2;text-decoration:none;white-space:nowrap}
+.gorow .nos{display:block;font-size:13px;opacity:.7}.gobs{flex:none;display:flex;gap:4px}.gob.up{background:#0075d2}.gob.via{background:#ffcb06;color:#1b1b1b}.gob.onr{background:#2f5fb8}
 .lg i{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 5px 0 0;vertical-align:-.5px}
 .lg .on{background:var(--ink);box-shadow:0 0 0 3px #e8f3ee33}
 .lg .off{border:2px solid var(--ink);width:10px;height:10px;opacity:.85}
@@ -131,7 +132,7 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 .sh-big.turn{color:var(--warn)}
 .sh-turn{color:var(--warn);font-size:14.5px;font-weight:600;margin:-2px 0 6px}
 .sh-note{color:var(--muted);font-size:14px;margin:-2px 0 6px}
-.sh-meta{font-size:14px;color:var(--muted)}
+.sh-meta{font-size:14px;color:var(--muted)}.sh-meta a{color:var(--sonar);white-space:nowrap}
 .sh-id{margin-top:12px;font-size:15px;color:var(--ink);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .sh-id b{font-size:18px;letter-spacing:.02em}
 .chip{display:inline-block;padding:3px 8px;border-radius:999px;font-size:12.5px;font-weight:700}
@@ -164,7 +165,7 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 .freq .bar{position:relative;height:12px;margin:6px 1px 0;border-bottom:1px solid #38e39a55}
 .freq .bar i{position:absolute;bottom:0;width:3px;height:11px;margin-left:-1.5px;border-radius:2px 2px 0 0;background:var(--sonar)}
 .freq .ends{display:flex;justify-content:space-between;font-size:11.5px;line-height:1.3}
-@media (max-width:350px){.gorow .tm span:nth-of-type(2){display:none}.freq{margin-top:6px;padding-top:5px;font-size:13px}.freq .bar,.freq .ends{display:none}} /* room for the radar comes first */
+@media (max-width:350px){.gorow :is(.tm,.nos) span:nth-of-type(2){display:none}.freq{margin-top:6px;padding-top:5px;font-size:13px}.freq .bar,.freq .ends{display:none}} /* room for the radar comes first */
 .gorow{display:flex;gap:10px;padding:7px 0;border-top:1px solid #ffffff12;font-size:14px;line-height:1.35;color:var(--muted)}
 .gorow>i{flex:none;width:5px;border-radius:3px;box-shadow:0 0 0 1px #ffffff2e}
 .gorow>div{flex:1;min-width:0}
@@ -245,7 +246,7 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
   <p>GO, UP Express, VIA Rail (with Amtrak's train to New York) and the Northlander: the strip at the bottom is the nearest station
     with a train in the next two hours; stations in view are drawn as squares. Tap for its next trains to and from Toronto. These are
     <b>published timetables, not live</b>, so none of these trains is drawn on the radar, and a delay, a cancellation or a last-minute
-    bus won't show. Buses GO has already planned in place of trains do: they're never listed as trains, and an amber ✕ says when a line
+    bus won't show: each card links to the railway's own live page, which has the last word. Buses GO has already planned in place of trains do: they're never listed as trains, and an amber ✕ says when a line
     is running buses instead.
     VIA's timetable: contains information licensed under the
     <a href="https://open.canada.ca/en/open-government-licence-canada" target="_blank" rel="noopener">Open Government Licence – Canada</a>.
@@ -974,12 +975,13 @@ function freqHTML(v) {
 // ---- the other railways: GO and UP Express, VIA, the Northlander, by published timetable -----------------------
 // Not live: Metrolinx's live feed needs a key, VIA has none for others to use. The files (tools/build_times.py, rebuilt with every deploy
 // and once a day) have when trains to and from Toronto leave each station, per date, and when GO's buses that do a line's job leave from
-// beside it. Only what runs on rails is listed as a train. T: the timetable, down: it didn't load.
+// beside it. Only what runs on rails is listed as a train. T: the timetable, down: it didn't load, live: the railway's own page, which has the last word.
 const RAILS = [
-  { file: "go-times.json", tag: "GO", name: "GO", whose: "GO's" },
-  { file: "via-times.json", tag: "VIA", name: "VIA", whose: "VIA's", seat: true }, // seat: a ticket is for one train
-  { file: "northlander-times.json", tag: "ONR", name: "Northlander", whose: "the Northlander's", seat: true },
+  { file: "go-times.json", tag: "GO", name: "GO", whose: "GO's", live: id => ["GO live", `https://www.gotransit.com/en/find-a-station-or-stop/${id.toLowerCase()}/routes-departures`] },
+  { file: "via-times.json", tag: "VIA", name: "VIA", whose: "VIA's", seat: true, live: () => ["VIA live", "https://tsimobile.viarail.ca/"] }, // seat: a ticket is for one train
+  { file: "northlander-times.json", tag: "ONR", name: "Northlander", whose: "the Northlander's", seat: true, live: () => ["Northlander updates", "https://www.ontarionorthland.ca/en/travel/service-updates"] },
 ];
+const UP_LIVE = ["UP live", "https://www.upexpress.com/en?tab=departures"];
 const GO_SOON = 120;    // min: the station offered is the nearest with a train this soon…
 const GO_REACH = 5000;  // m: …unless that's further than this, or 1½ times as far as the nearest (out of town, where some see a train a day: any)
 const GO_SAME = 500;    // m: two railways' stations this close are one
@@ -1027,24 +1029,24 @@ function goPlace(found) {
   const now = goNow(), all = [];
   for (const r of RAILS) if (r.T && goToday(r.T, now) >= 0) for (const [id, name, lat, lon, days] of r.T.stations) {
     const st = all.find(st => meters(st, { lat, lon }) < GO_SAME);
-    if (st) st.at.push({ r, days }); else all.push({ kind: "go", id, name, lat, lon, tag: id === "PA" ? "UP" : r.tag, at: [{ r, days }] });
+    if (st) st.at.push({ r, id, days }); else all.push({ kind: "go", id, name, lat, lon, tag: id === "PA" ? "UP" : r.tag, at: [{ r, id, days }] });
   }
   for (const st of all) { st.d = meters(found.pos, st); st.drive = st.d < FAR_M ? 0 : driveMin(found.pos, st); }
   found.stns = all.filter(st => st.drive <= GO_DRIVE).sort(byDist);
 }
 // What leaves a station from now on, or from when you could be there by car: a row per line and direction, { r, L, to: toward Union?, trains, buses,
-// ran, over }, each departure { t: minutes from today's midnight, who: where the train goes, or the bus's route, tag }. ran: how many trains
+// ran, over }, each departure { t: minutes from today's midnight, who: where the train goes, or the bus's route, tag, no: its number }. ran: how many trains
 // call here in this service day, over: none of them still to come.
 function goBoard(st, now = goNow()) {
   const rows = new Map(), from = now.min + st.drive, tonight = (now.min < GO_NIGHT ? 0 : 1440) + GO_NIGHT;
   for (const { r, days } of st.at) for (let k = -1; k <= 7; k++) {
     const i = goDate(r.T, now.day, k); if (i < 0) continue;
-    for (const [l, to, bus, gaps, who] of r.T.boards[days[i]]) {
+    for (const [l, to, bus, gaps, who, nos] of r.T.boards[days[i]]) {
       const key = RAILS.indexOf(r) * 1000 + l * 2 + (to ? 0 : 1), L = r.T.lines[l], tag = L[0] === "UP Express" ? "UP" : r.tag;
       if (!rows.has(key)) rows.set(key, { key, r, l, L, to, trains: [], buses: [], ran: 0 });
       const list = rows.get(key)[bus ? "buses" : "trains"]; let t = k * 1440;
       if (!bus && i === goToday(r.T, now)) rows.get(key).ran = gaps.length;
-      gaps.forEach((g, n) => { t += g; if (t >= from) list.push({ t, who: r.T.names[typeof who === "number" ? who : who[n]], tag }); });
+      gaps.forEach((g, n) => { t += g; if (t >= from) list.push({ t, who: r.T.names[typeof who === "number" ? who : who[n]], tag, no: nos && nos[n] }); });
     }
   }
   const all = [...rows.values()], first = r => r.trains.length ? r.trains[0].t : Infinity;
@@ -1089,6 +1091,7 @@ function drawGo() { // the strip at the bottom
 function goCard(st) {
   const now = goNow(), rows = goBoard(st, now), from = now.min + st.drive, m = meters(last.pos, st), here = m <= 100, walk = Math.max(1, Math.round(m * 1.25 / 80));
   const told = new Set(), rails = st.at.map(a => a.r), seat = rails.filter(r => r.seat);
+  const live = st.at.flatMap(({ r, id }) => [...id === "PA" ? [] : [r.live(id)], ...r.T.lines.some((L, l) => L[0] === "UP Express" && rows.some(x => x.r === r && x.l === l)) ? [UP_LIVE] : []]);
   const list = rows.map(({ r, l, L, to, trains, buses, ran, over }) => {
     const count = r.T.counts[r.T.union[goToday(r.T, now)]] || [], next = trains[0], bus = buses.filter(b => b.t - from <= GO_SOON && (!next || b.t < next.t)).slice(0, 2), [n, b] = count[l] || [0, 0];
     const gap = !next || next.t - from > GO_GAP, no = [];
@@ -1097,20 +1100,20 @@ function goCard(st) {
     if (n && b >= 2 * n && !told.has(L)) no.push(`Mostly buses today: ${n} train${n > 1 ? "s" : ""} and ${b} buses from Union.`);
     told.add(L);
     if (!next && !ran && (n || r.seat)) return ""; // (the end of the line: only trains coming in; or a train that isn't daily, with none in the days left)
-    const show = over ? trains.slice(0, 1) : trains.filter(x => x.t < (now.min < GO_NIGHT ? 0 : 1440) + GO_NIGHT).slice(0, 3), times = goTimes(show, now);
+    const show = over ? trains.slice(0, 1) : trains.filter(x => x.t < (now.min < GO_NIGHT ? 0 : 1440) + GO_NIGHT).slice(0, 3), times = goTimes(show, now), nos = show.map(x => x.no).filter(Boolean);
     return `<div class="gorow"><i style="background:${L[1]}"></i><div>${times.length ? `<span class="tm"><b>${times[0]}</b>${times.slice(1).map(x => `<span> · ${x}</span>`).join("")}</span>` : ""}
-      <b>${esc(L[0])}</b> →&nbsp;${esc(next ? goShort(next.who) : to ? "Union" : "outbound")}${no.length ? ` <span class="no">${no.join(" ")}</span>` : ""}</div></div>`;
+      <b>${esc(L[0])}</b> →&nbsp;${esc(next ? goShort(next.who) : to ? "Union" : "outbound")}${nos.length ? ` <span class="nos">Train${nos.length > 1 ? "s" : ""} ${nos.map((x, i) => i ? `<span> · ${esc(x)}</span>` : esc(x)).join("")}</span>` : ""}${no.length ? ` <span class="no">${no.join(" ")}</span>` : ""}</div></div>`;
   }).join("");
   const skipped = st === last.go && last.stns[0] !== st ? last.stns[0] : null, later = skipped && goNext(goBoard(skipped, now)), old = rails.filter(r => (Date.now() - Date.parse(r.T.got)) / GO_DAY_MS > GO_OLD_DAYS);
   return `${cardHead(`<span class="gobs">${[st.tag, ...rails.slice(1).map(r => r.tag)].map(goBadge).join("")}</span>`, esc(st.name), "")}
-    <div class="sh-id"><span class="chip muted">Timetable, not live</span>${here ? ` <span class="chip ok">✓ At the station</span>` : ""}</div>
+    <div class="sh-id golive"><span class="chip muted">Timetable, not live</span>${here ? ` <span class="chip ok">✓ At the station</span>` : ""}${live.map(([what, url]) => `<a href="${url}" target="_blank" rel="noopener">${what} ↗</a>`).join("")}</div>
     ${here ? "" : `<div class="dirn" data-brg="${bearing(last.pos, st).toFixed(1)}" data-d="${fmtDist(m)}" data-tail="${st.drive ? `about ${goDrive(st)}` : `${walk} min walk`}">
       <div class="row"><svg viewBox="-20 -20 40 40"><path class="arw" d="M0,-17 L12,11 L0,5 L-12,11 Z"/></svg>
       <div class="txt"><span class="you"><i>You:</i> <u></u> <a href="https://maps.apple.com/?daddr=${st.lat},${st.lon}&dirflg=${st.drive ? 'd' : 'w'}" target="_blank" rel="noopener">Maps ↗</a></span>
       ${skipped ? `<span>${esc(skipped.name)} is nearer (${fmtDist(skipped.d)}), but ${later ? `its next train${!last.top.length && skipped.id !== "UN" ? " to Toronto" : ""}${skipped.drive ? " you could make" : ""} is ${goTime(later.t, now)}` : "has no trains this week"}.</span>` : ""}
       ${st.drive ? `<span>Trains from ${goTime(Math.ceil(from), now)}, when you could be there.</span>` : ""}</div></div></div>`}
     <div style="margin-top:8px">${list || `<div class="gorow"><div>No trains in the next week.</div></div>`}</div>
-    <div class="sh-meta" style="margin-top:6px">From ${goAnd(rails.map((r, i) => `${r.whose}${i ? "" : " timetable"} of ${new Date(r.T.made).toLocaleDateString("en-CA", { month: "short", day: "numeric", timeZone: "UTC" })}`))}. Delays, cancellations and last-minute buses don't show here.${seat.length ? ` ${goAnd(seat.map(r => r.name))} tickets are for one particular train.` : ""}${old.length ? ` <span style="color:var(--warn)">This copy is old: ${goAnd(old.map(r => r.name))} may have changed it since.</span>` : ""}</div>`;
+    <div class="sh-meta" style="margin-top:6px">From ${goAnd(rails.map((r, i) => `${r.whose}${i ? "" : " timetable"} of ${new Date(r.T.made).toLocaleDateString("en-CA", { month: "short", day: "numeric", timeZone: "UTC" })}`))}. Delays, cancellations and last-minute buses don't show here.${seat.length ? ` ${goAnd(seat.map(r => r.name))} tickets are for one particular train.` : ""}${rails.some(r => r.tag === "ONR") ? ` To confirm a Northlander, call <a href="tel:18004618558" target="_blank">1-800-461-8558</a>.` : ""}${old.length ? ` <span style="color:var(--warn)">This copy is old: ${goAnd(old.map(r => r.name))} may have changed it since.</span>` : ""}</div>`;
 }
 
 // ---- a ping's findings ------------------------------------------------------
