@@ -5,7 +5,7 @@ Usage: python3 tools/build_times.py go GO-GTFS.zip UP-GTFS.zip web/go-times.json
        python3 tools/build_times.py via viarail.zip web/via-times.json
        python3 tools/build_times.py northlander gtfs.zip web/northlander-times.json
 
-From each railway's published schedule (GTFS): for each date, when trains leave each station. One file per railway, so that one
+From each railway's published schedule (GTFS): for each date, when trains leave each station, and where each one calls. One file per railway, so that one
 that can't be fetched doesn't hold up the others.
 - GO and UP Express (Metrolinx, https://www.gotransit.com/en/partner-with-us/software-developers). GO's rail routes hold real trains
   only; a trip run by bus is on a bus route. When GO's buses that do a line's job leave from beside a station is noted too. Which line
@@ -59,14 +59,16 @@ def load(path, first, last):
     trips = {t["trip_id"]: (sorted(dates[t["service_id"]]), routes[t["route_id"]], t["trip_headsign"], t.get("trip_short_name", "").split("-")[0]) for t in rows(z, "trips") if dates.get(t["service_id"])}
     calls = collections.defaultdict(list)
     for x in rows(z, "stop_times"):
-        if x["trip_id"] in trips and x["departure_time"].strip(): calls[x["trip_id"]].append((int(x["stop_sequence"]), x["stop_id"], mins(x["departure_time"]), x.get("pickup_type") == "1"))
+        if x["trip_id"] in trips and x["departure_time"].strip(): calls[x["trip_id"]].append((int(x["stop_sequence"]), x["stop_id"], mins(x["departure_time"]), x.get("pickup_type") == "1", x.get("drop_off_type") == "1"))
     for c in calls.values(): c.sort()
     # when it was published: GO's version says; else the files' own dates; else (VIA blanks those) the zip's, as downloaded with curl -R
     v = info.get("feed_version", ""); made = v[:8] if v[:8].isdigit() else "%04d%02d%02d" % max(i.date_time for i in z.infolist())[:3]
     if made < "2020": made = f"{datetime.datetime.fromtimestamp(os.path.getmtime(path), datetime.timezone.utc):%Y%m%d}"
     return trips, calls, stops, made
 
-# ---- each railway: add(station, its place, dates, minutes, line, toward Union?, where it goes, train number) for every departure of every train ----
+# ---- each railway: add(station, its place, dates, minutes, line, toward Union?, where it goes, the stations it calls at from there, train number)
+# for every departure of every train ----
+def onward(seq, k, pre=""): return {pre + c[1] for c in seq[k + 1:] if not c[4]}  # (where you can get off)
 LONG = 7  # days a train can be on its way: the Canadian takes four
 
 def go(paths, first, last, add, lines, union):
@@ -76,9 +78,9 @@ def go(paths, first, last, add, lines, union):
             if r["route_type"] != "2": continue
             line, seq = r["route_short_name"], calls[tid]; ids = [c[1] for c in seq]
             lines[line] = ["UP Express" if line == "UP" else r["route_long_name"], "#" + r["route_color"].lower()]
-            for k, (_, s, t, closed) in enumerate(seq):
+            for k, (_, s, t, closed, _) in enumerate(seq):
                 n, *at = stops[s]; places.setdefault(s, (n.replace(" GO/UP", " GO").replace("Union Station GO", "Union Station").replace("UP Express ", ""), *at)); serves[line].add(s)
-                if k < len(seq) - 1 and not closed: add(s, places[s], dates, t, line, "UN" in ids[k + 1:], tidy(head))
+                if k < len(seq) - 1 and not closed: add(s, places[s], dates, t, line, "UN" in ids[k + 1:], tidy(head), onward(seq, k))
                 if s == "UN" and k < len(seq) - 1 and not closed:
                     for d in dates: union[d, line][0] += 1
     # buses that call at Union and do a rail line's job
@@ -93,7 +95,7 @@ def go(paths, first, last, add, lines, union):
         dates, r, _, _ = trips[tid]; n = r["route_short_name"]; line = stands.get(n)
         if not line: continue
         u = at.index("UN")
-        for k, (_, _, t, closed) in enumerate(calls[tid]):
+        for k, (_, _, t, closed, _) in enumerate(calls[tid]):
             s = at[k]
             if s is None or s not in serves[line] or k == len(at) - 1 or closed or (s == "UN" and k != max(i for i, x in enumerate(at) if x == "UN")): continue
             add(s, places[s], dates, t, line, k < u, n, bus=True)
@@ -107,12 +109,12 @@ def via(paths, first, last, add, lines, union):
         seq = calls[tid]; ids = [c[1] for c in seq]
         if r["route_type"] != "2" or TORONTO not in ids: continue
         end = stops[ids[-1]][0]
-        for k, (_, s, t, closed) in enumerate(seq[:-1]):
+        for k, (_, s, t, closed, _) in enumerate(seq[:-1]):
             to = TORONTO in ids[k + 1:]; line = "" if to else end  # (all trains to Toronto are one line, the others go by where they end up)
             # not across the border, nor on another clock than the page's. (VIA has Niagara Falls, Ont. on New York's; the one over the river is "Niagara Falls Station")
             if closed or stops[s][3] != "America/Toronto" and stops[s][0] != "Niagara Falls": continue
             lines[line] = ["VIA", "#ffcb06"]
-            add("V" + s, ("Union Station" if s == TORONTO else stops[s][0], *stops[s][1:3]), dates, t, line, to, "Union Station" if to and end == "Toronto" else end, no)
+            add("V" + s, ("Union Station" if s == TORONTO else stops[s][0], *stops[s][1:3]), dates, t, line, to, "Union Station" if to and end == "Toronto" else end, onward(seq, k, "V"), no)
             if s == TORONTO:
                 for d in dates: union[d, line][0] += 1
         if ids[-1] == TORONTO:
@@ -143,9 +145,9 @@ def northlander(paths, first, last, add, lines, union):
         return n.title()
     for tid, (dates, *_) in trips.items():
         seq = calls[tid]; names = [name(c[1]) for c in seq]
-        for k, (_, s, t, closed) in enumerate(seq[:-1]):
+        for k, (_, s, t, closed, _) in enumerate(seq[:-1]):
             if closed: continue
-            to = "Union Station" in names[k + 1:]; add("N" + s, (names[k], *stops[s][1:3]), dates, t, "S" if to else "N", to, names[-1])
+            to = "Union Station" in names[k + 1:]; add("N" + s, (names[k], *stops[s][1:3]), dates, t, "S" if to else "N", to, names[-1], onward(seq, k, "N"))
         for d in dates: union[(d, "N") if names[0] == "Union Station" else (shift(d, seq[-1][2])[0], "S")][0] += 1
     return made, note
 
@@ -155,29 +157,31 @@ RAIL = {"go": (go, 60, 8, 500), "via": (via, 50, 6, 160), "northlander": (northl
 def main(which, *paths, out):
     today = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=8)).date()  # (never past Toronto's own service day)
     first, last = (f"{today + datetime.timedelta(days=d):%Y%m%d}" for d in (-1, DAYS))
-    lines, places, board, union = {}, {}, collections.defaultdict(lambda: collections.defaultdict(set)), collections.defaultdict(lambda: [0, 0])
-    def add(s, place, dates, t, line, to, who, no="", bus=False):
+    lines, places, board, union = {}, {}, collections.defaultdict(lambda: collections.defaultdict(lambda: (set(), set()))), collections.defaultdict(lambda: [0, 0])
+    def add(s, place, dates, t, line, to, who, on=(), no="", bus=False):
         for d in dates:
             d, m = shift(d, t)
-            if first <= d <= last: places.setdefault(s, place); board[s, d, line, int(to), int(bus)][m, who].add(no)
+            if first <= d <= last:
+                places.setdefault(s, place); nos, at = board[s, d, line, int(to), int(bus)][m, who]; nos.add(no); at.update(on)  # (two trains at one minute are one time)
     rail, few_stations, few_lines, few_trains = RAIL[which]
     made, note = rail(paths, f"{today - datetime.timedelta(days=LONG):%Y%m%d}", last, add, lines, union)
     # pack: many dates share a day's timetable, so each distinct one is written once
     def index(table, x):
         k = json.dumps(x); return table.setdefault(k, len(table))
-    names, boards, counts = {}, {}, {}
+    boards, counts, goes = {}, {}, {}  # goes: where trains go, each distinct [name, stations it still calls at]
     ran = sorted({k[1] for k in board}); dates = [first]
     while ran and dates[-1] < ran[-1]: dates.append(day(dates[-1], 1))
-    order = {l: i for i, l in enumerate(sorted(lines, key=lambda l: (l == "UP", lines[l][0], l)))}; stations = {s: {} for s in sorted(places, key=lambda s: places[s][0])}
+    order = {l: i for i, l in enumerate(sorted(lines, key=lambda l: (l == "UP", lines[l][0], l)))}; stations = {s: {} for s in sorted(places, key=lambda s: places[s][0])}; nth = {s: i for i, s in enumerate(stations)}
     for (s, d, line, to, bus), deps in sorted(board.items(), key=lambda kv: (order[kv[0][2]], kv[0][3], kv[0][4])):
-        nos = ["/".join(sorted(deps[k], key=lambda n: (len(n), n))) for k in sorted(deps)]; deps = sorted(deps); ts = [t for t, _ in deps]; who = [index(names, w) for _, w in deps]
+        deps = sorted(deps.items(), key=lambda x: x[0]); ts = [t for (t, _), _ in deps]
+        nos = ["/".join(sorted(n, key=lambda n: (len(n), n))) for _, (n, _) in deps]; who = [index(goes, [w, sorted(nth[x] for x in on if x in nth)]) for (_, w), (_, on) in deps]
         stations[s].setdefault(d, []).append([order[line], to, bus, [ts[0]] + [b - a for a, b in zip(ts, ts[1:])], who[0] if len(set(who)) == 1 else who] + ([nos] if any(nos) else []))
     data = {
         "made": f"{made[:4]}-{made[4:6]}-{made[6:]}", "got": f"{today:%Y-%m-%d}", "dates": dates, "lines": [lines[l] for l in order],
         "stations": [[s, places[s][0], round(places[s][1], 5), round(places[s][2], 5), [index(boards, stations[s].get(d, [])) for d in dates]] for s in stations],
         "union": [index(counts, [union[d, l] for l in order]) for d in dates],
     }
-    data |= {"names": [json.loads(k) for k in names], "boards": [json.loads(k) for k in boards], "counts": [json.loads(k) for k in counts]}
+    goes = [json.loads(k) for k in goes]; data |= {"names": [w for w, _ in goes], "calls": [on for _, on in goes], "boards": [json.loads(k) for k in boards], "counts": [json.loads(k) for k in counts]}
     # is this a timetable?
     now = f"{today:%Y%m%d}"; trains = sum(n for (d, _), (n, _) in union.items() if now <= d < day(now, 7))
     if not (len(stations) >= few_stations and len(lines) >= few_lines and trains >= few_trains and len(dates) >= 15):

@@ -48,11 +48,32 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 .scanning #ping::after{animation-duration:.8s}
 @keyframes youp{from{transform:scale(1);opacity:.8}to{transform:scale(2.4);opacity:0}}
 
-#top{position:absolute;left:0;right:0;top:calc(var(--st) + 10px);padding:0 14px;display:flex;align-items:center;gap:10px;pointer-events:none}
-#status{flex:1;font-size:13px;color:var(--muted);text-shadow:0 1px 6px #000}
+#top{position:absolute;left:0;right:0;top:calc(var(--st) + 10px);padding:0 14px;display:flex;align-items:flex-start;gap:10px;pointer-events:none}
+#status{font-size:13px;color:var(--muted);text-shadow:0 1px 6px #000}
 #status .warn{color:var(--warn)}
-#infoBtn,#compassBtn{pointer-events:auto;flex:none;width:32px;height:32px;border-radius:50%;border:1px solid var(--rule);
+#say{flex:1;min-width:0;align-self:center}
+#to{display:flex;max-width:max-content;margin:0 0 6px;border:1px solid var(--sonar-dim);border-radius:999px;background:#0c1b16e6;pointer-events:auto}
+#to[hidden]{display:none}
+#to button{border:0;background:none;color:var(--sonar);font:inherit;font-size:14px;font-weight:700;height:32px;padding:0 0 0 13px;cursor:pointer}
+#toName{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#toName span{font-weight:400;color:var(--muted)}
+#to #toClear{flex:none;width:38px;padding:0;color:var(--muted);font-size:20px;font-weight:400;line-height:1}
+#find{top:calc(var(--st) + 8px);bottom:auto;max-height:calc(100% - var(--st) - 16px);padding:10px 12px;z-index:2;animation-name:down}
+@keyframes down{from{transform:translateY(-16px);opacity:0}to{transform:none;opacity:1}}
+#find form{display:flex;align-items:center;gap:8px;margin:0}
+#find input{flex:1;min-width:0;height:40px;padding:0 12px;border-radius:12px;border:1px solid #1f4a3a;background:#06110d;color:var(--ink);font:inherit;outline:none;
+  -webkit-user-select:text;user-select:text;-webkit-appearance:none;appearance:none}
+#find input:focus{border-color:var(--sonar-dim)}
+#find input::-webkit-search-cancel-button{display:none}
+#places button{display:block;width:100%;padding:10px 4px;border:0;border-top:1px solid #ffffff12;background:none;color:var(--ink);font:inherit;font-weight:600;line-height:1.3;text-align:left;cursor:pointer}
+#places button:first-child{margin-top:8px}
+#places button span{display:block;font-size:13px;font-weight:400;color:var(--muted)}
+#places button.look{color:var(--sonar)}
+#places p{margin:0;padding:8px 4px 0;font-size:12px;color:var(--muted)}#places p.say{font-size:14px}
+#places .warn{color:var(--warn)}
+#infoBtn,#compassBtn,#toBtn{pointer-events:auto;flex:none;width:32px;height:32px;border-radius:50%;border:1px solid var(--rule);
   background:#0c1b16cc;color:var(--muted);font:700 15px/1 Georgia,serif;font-style:italic;cursor:pointer}
+#toBtn{padding:0}#toBtn[hidden]{display:none}#toBtn svg{display:block;width:100%;height:100%;fill:none;stroke:var(--muted);stroke-width:2}
 #compassBtn{display:none;padding:0}
 #compassBtn.show{display:block}
 #compassBtn svg{display:block;width:100%;height:100%}
@@ -119,6 +140,7 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
   background:var(--sheet);border:1px solid #1f4a3a;border-radius:18px;padding:14px 16px 16px;
   -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 10px 40px #000c;animation:up .22s ease-out}
 .sheet[hidden]{display:none}
+.bound #sheet{max-height:calc(100% - var(--st) - var(--sb) - 188px)} /* the destination takes a line above the radar */
 @keyframes up{from{transform:translateY(16px);opacity:0}to{transform:none;opacity:1}}
 .sh-head{display:flex;align-items:center;gap:12px}
 .badge{flex:none;min-width:44px;height:32px;padding:0 7px;border-radius:9px;display:inline-flex;align-items:center;
@@ -132,6 +154,7 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 .sh-big.turn{color:var(--warn)}
 .sh-turn{color:var(--warn);font-size:14.5px;font-weight:600;margin:-2px 0 6px}
 .sh-note{color:var(--muted);font-size:14px;margin:-2px 0 6px}
+.sh-note.off{color:var(--ink);margin:2px 0 6px}
 .sh-meta{font-size:14px;color:var(--muted)}.sh-meta a{color:var(--sonar);white-space:nowrap}
 .sh-id{margin-top:12px;font-size:15px;color:var(--ink);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .sh-id b{font-size:18px;letter-spacing:.02em}
@@ -192,7 +215,9 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 <div id="sweep"></div>
 <div id="edge"></div>
 <button id="ping" type="button" aria-label="Ping for the 5 nearest streetcars and trains">PING</button>
-<div id="top"><div id="status">Tap PING</div>
+<div id="top"><div id="say"><div id="to" hidden><button id="toName" type="button"></button><button id="toClear" type="button" aria-label="Clear the destination">×</button></div>
+    <div id="status">Tap PING</div></div>
+  <button id="toBtn" type="button" aria-label="Set a destination"><svg viewBox="-16 -16 32 32"><path d="M0,9 C-3,4 -6,1 -6,-3 A6,6 0 0 1 6,-3 C6,1 3,4 0,9 Z"/><circle cy="-3" r="1.6"/></svg></button>
   <button id="compassBtn" type="button" aria-label="Compass"><svg viewBox="-16 -16 32 32"><g id="needle">
     <path class="n" d="M0,-11 L4,0 L-4,0 Z"/><path class="s" d="M0,11 L4,0 L-4,0 Z"/></g></svg></button>
   <button id="infoBtn" type="button" aria-label="About">i</button></div>
@@ -201,6 +226,11 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 <button id="go" type="button" hidden></button>
 
 <section id="sheet" class="sheet" hidden aria-live="polite"></section>
+<section id="find" class="sheet" hidden>
+  <form action="#"><input id="q" type="search" enterkeyhint="search" placeholder="Where to?" aria-label="Destination" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" maxlength="80">
+    <button class="x" type="button" data-close aria-label="Close">×</button></form>
+  <div id="places" aria-live="polite"></div>
+</section>
 <section id="info" class="sheet" hidden>
   <div class="sh-head"><div class="sh-title">Where's my friggin' streetcar</div><button class="x" type="button" data-close aria-label="Close">×</button></div>
   <p>The centre is you. Tap it to ping: the radar line sweeps round once and each vehicle lights up as the line
@@ -208,6 +238,11 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
     (along the track) and how far you are. Another dot swaps the card; empty space closes it. The radar turns with your
     phone, so up is the way you're facing; tap the compass for north-up. Only the 5 nearest are drawn;
     ones off the edge of the screen show their distance. A trip TTC runs as a lettered branch is labelled with it (504B).</p>
+  <p>Going somewhere? Tap the pin at the top and say where: a stop, a station, an address, a place. From then on you only see what gets you
+    there: streetcars and trains still coming to your stop that go on to one within a 15 min walk of it. Everything else is gone: the wrong way,
+    already past you, turning back too soon. No transfers: each has to go there itself. The card says where to get off. Tap × to see everything again; it
+    clears itself after 3 hours. Stops and stations come up as you type. Pressing Search sends the words you typed, and nothing about you, to Natural
+    Resources Canada's Geolocator, which looks up addresses and places (partly from © OpenStreetMap contributors).</p>
   <p>Only real streetcars (TTC fleet #4400–4699) and subway/LRT trains are shown. Replacement buses running under streetcar
     route numbers never count toward the 5 nearest; within 150 m they appear as grey ✕ squares so you can check the
     vehicle in front of you. Arrows show direction of travel. Solid, glowing dots are coming toward you; hollow rings are moving away.</p>
@@ -301,6 +336,8 @@ const compass = d => ["N","NE","E","SE","S","SW","W","NW"][Math.round(d / 45) % 
 const fmtDist = m => m < 10 ? "<10 m" : m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km`;
 const lerp = (a, b, f) => a + (b - a) * f;
 const byDist = (a, b) => a.d - b.d;
+const WALK_M_MIN = 64; // metres of straight line per minute on foot: 80 m/min, and the street grid is about 1.25 × the straight line
+const walkMin = m => Math.max(1, Math.round(m / WALK_M_MIN));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // which of a list of places (stops, stations) is nearest p, and how far: { i, m }
 const nearestIdx = (seq, p) => seq.reduce((b, s, i) => { const m = meters(p, s); return m < b.m ? { i, m } : b; }, { i: -1, m: Infinity });
@@ -511,6 +548,29 @@ function showWhere() {
   el.innerHTML = `Radar centred on <b>${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}</b>${p.acc ? ` ±${fmtAcc(p.acc)}` : ""}, from ${src}.
     <a href="https://maps.apple.com/?ll=${p.lat.toFixed(6)},${p.lon.toFixed(6)}&q=Where%20GPS%20puts%20you" target="_blank" rel="noopener">Check it in Maps ↗</a>${more}`;
 }
+
+// ---- where you're going -----------------------------------------------------
+// With a destination set, a vehicle is shown only if it can take you there itself: it's still to come to your stop, and further along
+// its trip has one within a 15-minute walk of the destination.
+const WALK_MIN = 15, WALK_M = WALK_MIN * WALK_M_MIN, DEST_KEEP_MS = 3 * 3600e3; // kept this long, so that this morning's doesn't hide tonight's ride home
+let dest = disk.get("dest"); // { name, lat, lon, t }
+const goingTo = () => dest && Date.now() - dest.t < DEST_KEEP_MS ? dest : null;
+// Where to get off a trip: of its stops after the one nearest you, the one nearest the destination → { name, m: how far that leaves you, on: how far you are
+// from where you'd get on, k: which stop that is }. null if it leaves you too far, or walking as much as with no ride. all: the trip's stops in order; board: those you can get on at
+function getOff(all, pos, to, board = all) {
+  const yours = nearestIdx(board, pos), k = all.indexOf(board[yours.i]), { i, m } = nearestIdx(all.slice(k), to), at = all[k + i];
+  return i > 0 && m <= WALK_M && yours.m + m < meters(pos, to) ? { name: at.name || shortStop(at.title), m, on: yours.m, k } : null;
+}
+const GONE_M = 100; // this far past your stop, it has gone (nearer, it may be standing there: GPS can be that far out)
+function gone(all, k, v) { const go = alongTo(all, v, k); return go == null ? nearestIdx(all, v).i > k : go < -GONE_M; }
+// Rides whose stop is much further from you than another's, or further than you'd walk, aren't worth it
+function handy(list) { const least = Math.min(...list.map(v => v.off.on)); return list.filter(v => v.off.on <= Math.min(FAR_M, Math.max(WALK_M, 1.5 * least))); }
+// At the end of a line the ride you want is still on its way in: it turns round and goes. all: the trip coming in, out: the one going out
+function turnsFor(all, pos, to, out, board) {
+  const off = out && meters(all[all.length - 1], out[0]) < END_M && getOff(out, pos, to, board);
+  return off && off.k === 0 ? { ...off, k: all.length - 1, turns: out[0].name || shortStop(out[0].title) } : null;
+}
+const offHTML = (off, to) => `${off.turns ? `Turns round at ${esc(off.turns)}. Then get` : "Get"} off at <b>${esc(off.name)}</b>${off.m > WALK_M_MIN ? ` · ${walkMin(off.m)} min walk to ${esc(to.name)}` : ""}`;
 
 // ---- streetcars: live GPS (UmoIQ / NextBus) ---------------------------------
 // The streetcar routes as of December 2026 (5xx, and the 3xx night routes that mirror them). Their vehicles are asked
@@ -728,22 +788,28 @@ const apart = (all, k, step) => { for (let i = k + step; all[i]; i += step) if (
 // What the route's layout says about each car: where it's headed, whether it turns back early, and the stop nearest
 // you on its way: where exactly that is, how far along the route the car is from it, still coming to it or past it.
 const RC_AGAIN_MS = 10 * 60e3, ASTRAY_M = 1500;
-async function describeStreetcars(pos, list, fleet = list) {
-  const cfg = new Map(await Promise.all([...new Set(list.map(c => c.route))].map(async r => {
+async function layouts(list) { // of the routes those cars are on: route → its layout, null if it didn't load
+  return new Map(await Promise.all([...new Set(list.map(c => c.route))].map(async r => {
     let rc = await routeConfig(r).catch(() => null);
     // a car on a trip pattern this copy of the layout doesn't have: TTC has changed the route since (a diversion?)
     if (rc && Date.now() - (rcAt.get(r) || 0) > RC_AGAIN_MS && list.some(c => c.route === r && c.dirTag && !rc.dirs.some(d => d.tag === c.dirTag)))
       rc = await routeConfig(r, true).catch(() => rc);
     return [r, rc];
   })));
+}
+function tripOf(rc, c) { // the trip pattern a car is on, or the likeliest its route has that way
+  const idx = String(c.dirTag).split("_")[1];
+  return rc && c.dirTag && (rc.dirs.find(d => d.tag === c.dirTag) || rc.dirs.find(d => d.idx === idx && !d.bus) || rc.dirs.find(d => d.idx === idx));
+}
+async function describeStreetcars(pos, list, fleet = list) {
+  const cfg = await layouts(list);
   // Cars that are on a trip but well off its path right now: each is a diversion you can see happening.
   const strays = new Map(), astray = r => strays.get(r) || strays.set(r, fleet.filter(f => {
     const d = f.route === r && f.dirTag && cfg.get(r).dirs.find(d => d.tag === f.dirTag);
     return d && alongTo(d.all, f, 0) == null;
   })).get(r);
   for (const c of list) {
-    const rc = cfg.get(c.route), idx = String(c.dirTag).split("_")[1];
-    const dir = rc && c.dirTag && (rc.dirs.find(d => d.tag === c.dirTag) || rc.dirs.find(d => d.idx === idx && !d.bus) || rc.dirs.find(d => d.idx === idx));
+    const rc = cfg.get(c.route), dir = tripOf(rc, c);
     c.routeName = rc ? rc.title.replace(/^\d+\s*/, "") : "";
     if (dir) { c.dirName = dir.name; c.dest = dir.dest; c.turn = shortTurn(rc, c.route, dir, fleet, pos); }
     c.branch = dir && dir.tag === c.dirTag ? dir.branch : ""; // (not a stand-in pattern's)
@@ -831,8 +897,8 @@ async function trainsOn(pos, L, seq) { // one line, one direction; null if TTC c
     };
   });
 }
-async function trains(pos, lines) {
-  const got = await Promise.all(lines.flatMap(L => L.dirs.map(seq => trainsOn(pos, L, seq))));
+async function trains(pos, lines) { // lines: [{ L, dirs: which ways }]
+  const got = await Promise.all(lines.flatMap(({ L, dirs }) => dirs.map(seq => trainsOn(pos, L, seq))));
   if (got.length && got.every(g => g === null)) throw new Error("train feed unreachable");
   return got.flat().filter(Boolean);
 }
@@ -984,6 +1050,7 @@ const RAILS = [
 const UP_LIVE = ["UP live", "https://www.upexpress.com/en?tab=departures"];
 const GO_SOON = 120;    // min: the station offered is the nearest with a train this soon…
 const GO_REACH = 5000;  // m: …unless that's further than this, or 1½ times as far as the nearest (out of town, where some see a train a day: any)
+const GO_WAIT = 720;    // min: with a destination set, a station whose next train there is further off than this is shown only if there's nothing else
 const GO_SAME = 500;    // m: two railways' stations this close are one
 const GO_DRIVE = 60;    // min: a station further off than this by car isn't offered
 const GO_GAP = 60;      // …and buses are mentioned where the next train is further off than this
@@ -1003,6 +1070,7 @@ async function goLoad() { // kept for the visit, fetched again every few hours
       redraw(); showStatus();
     }
   }));
+  if (known.length) knowPlaces().then(setHint); // (its stations are places too)
 }
 function goNow() { // Toronto's date (as UTC midnight, ms) and minutes past midnight there
   const f = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date()).map(x => [x.type, +x.value]));
@@ -1033,38 +1101,54 @@ function goPlace(found) {
   }
   for (const st of all) { st.d = meters(found.pos, st); st.drive = st.d < FAR_M ? 0 : driveMin(found.pos, st); }
   found.stns = all.filter(st => st.drive <= GO_DRIVE).sort(byDist);
+  if (!found.to) return;
+  for (const st of found.stns) { st.to = found.to; st.wait = Math.min(...goBoard(st, now).flatMap(r => r.trains.slice(0, 1)).map(d => d.t)) - now.min - st.drive; } // until the next train there
+  // with a streetcar or subway going there, only stations you can walk to; else one hours away if nothing goes sooner, days away if that's all there is
+  const soon = [GO_SOON, GO_WAIT, 1e6].map(w => found.stns.filter(st => st.wait <= w)); found.stns = found.top.length ? soon[0].filter(st => !st.drive) : soon.find(l => l.length) || [];
+}
+// Where a train that still calls at those stations (their places in the timetable's list) gets you: the one nearest the destination, as in getOff
+function goAlight(T, st, calls) {
+  let off = null, least = Math.min(WALK_M, meters(st, st.to));
+  for (const i of calls) { const [, name, lat, lon] = T.stations[i], m = meters({ lat, lon }, st.to); if (m < least) { least = m; off = { name, m }; } }
+  return off;
 }
 // What leaves a station from now on, or from when you could be there by car: a row per line and direction, { r, L, to: toward Union?, trains, buses,
-// ran, over }, each departure { t: minutes from today's midnight, who: where the train goes, or the bus's route, tag, no: its number }. ran: how many trains
-// call here in this service day, over: none of them still to come.
+// ran, over }, each departure { t: minutes from today's midnight, who: where the train goes, or the bus's route, tag, no: its number, off: where to get
+// off for your destination }. ran: how many trains call here in this service day, over: none of them still to come. With a destination (st.to), only
+// trains that go there count, and lines that have none aren't listed.
 function goBoard(st, now = goNow()) {
-  const rows = new Map(), from = now.min + st.drive, tonight = (now.min < GO_NIGHT ? 0 : 1440) + GO_NIGHT;
+  const rows = new Map(), offs = new Map(), from = now.min + st.drive, tonight = (now.min < GO_NIGHT ? 0 : 1440) + GO_NIGHT;
+  const offOf = (T, w) => { const c = T.calls[w]; if (!offs.has(c)) offs.set(c, goAlight(T, st, c)); return offs.get(c); };
   for (const { r, days } of st.at) for (let k = -1; k <= 7; k++) {
-    const i = goDate(r.T, now.day, k); if (i < 0) continue;
+    const i = goDate(r.T, now.day, k), today = i === goToday(r.T, now); if (i < 0) continue;
     for (const [l, to, bus, gaps, who, nos] of r.T.boards[days[i]]) {
       const key = RAILS.indexOf(r) * 1000 + l * 2 + (to ? 0 : 1), L = r.T.lines[l], tag = L[0] === "UP Express" ? "UP" : r.tag;
       if (!rows.has(key)) rows.set(key, { key, r, l, L, to, trains: [], buses: [], ran: 0 });
-      const list = rows.get(key)[bus ? "buses" : "trains"]; let t = k * 1440;
-      if (!bus && i === goToday(r.T, now)) rows.get(key).ran = gaps.length;
-      gaps.forEach((g, n) => { t += g; if (t >= from) list.push({ t, who: r.T.names[typeof who === "number" ? who : who[n]], tag, no: nos && nos[n] }); });
+      const row = rows.get(key), list = row[bus ? "buses" : "trains"]; let t = k * 1440;
+      gaps.forEach((g, n) => {
+        const w = typeof who === "number" ? who : who[n], off = st.to && !bus && offOf(r.T, w); t += g;
+        if (st.to && !bus && !off) return;
+        if (!bus && today) row.ran++;
+        if (t >= from) list.push({ t, who: r.T.names[w], tag, no: nos && nos[n], off });
+      });
     }
   }
-  const all = [...rows.values()], first = r => r.trains.length ? r.trains[0].t : Infinity;
+  const all = [...rows.values()].filter(row => !st.to || row.ran || row.trains.length), first = r => r.trains.length ? r.trains[0].t : Infinity;
   for (const r of all) { r.trains.sort((a, b) => a.t - b.t); r.buses.sort((a, b) => a.t - b.t); r.over = first(r) >= tonight; }
   // GO's lines in their own order; VIA's by which goes next, trains to Toronto first
   return all.sort((a, b) => a.r === b.r && a.r.seat && a.to === b.to && first(a) !== first(b) ? first(a) - first(b) : a.r === b.r && a.r.seat && a.to !== b.to ? b.to - a.to : a.key - b.key);
 }
 function goNext(rows) { // the next train; with no streetcar or subway around you're out of town, so the next one to Toronto
-  const home = last.top.length ? [] : rows.filter(r => r.to);
+  const home = last.top.length || last.to ? [] : rows.filter(r => r.to);
   return (home.length ? home : rows).map(r => r.trains[0]).filter(Boolean).sort((a, b) => a.t - b.t)[0] || null;
 }
 // The station to offer: the nearest you could soon leave from by train. Out of town, where the nearest may see a train a day, the one that gets
-// you to Toronto soonest (a minute for each km from there), a minute's drive counting for as much as 5 minutes later.
+// you to Toronto (or your destination) soonest (a minute for each km from there), a minute's drive counting for as much as 5 minutes later.
 function goPick(now) {
   const reach = Math.max(GO_REACH, 1.5 * last.stns[0].d); let best = last.stns[0], least = Infinity;
   if (last.top.length) return last.stns.find(st => { const n = st.d <= reach && goNext(goBoard(st, now)); return n && n.t - now.min - st.drive <= GO_SOON; }) || best;
   for (const st of last.stns) {
-    const more = 5 * st.drive + meters(st, UNION) / 1000, n = now.min + st.drive + more < least && goNext(goBoard(st, now));
+    const more = 5 * st.drive + meters(st, last.to || UNION) / 1000, n = now.min + st.drive + more < least && goNext(goBoard(st, now));
     if (n && n.t + more < least) { least = n.t + more; best = st; }
   }
   return best;
@@ -1089,13 +1173,13 @@ function drawGo() { // the strip at the bottom
   setHTML(el, html); el.hidden = !html; document.body.classList.toggle("going", !!html);
 }
 function goCard(st) {
-  const now = goNow(), rows = goBoard(st, now), from = now.min + st.drive, m = meters(last.pos, st), here = m <= 100, walk = Math.max(1, Math.round(m * 1.25 / 80));
-  const told = new Set(), rails = st.at.map(a => a.r), seat = rails.filter(r => r.seat);
+  const now = goNow(), rows = goBoard(st, now), from = now.min + st.drive, m = meters(last.pos, st), here = m <= 100, walk = walkMin(m);
+  const off = (rows.flatMap(r => r.trains).sort((a, b) => a.t - b.t)[0] || {}).off, told = new Set(), rails = st.at.map(a => a.r), seat = rails.filter(r => r.seat);
   const live = st.at.flatMap(({ r, id }) => [...id === "PA" ? [] : [r.live(id)], ...r.T.lines.some((L, l) => L[0] === "UP Express" && rows.some(x => x.r === r && x.l === l)) ? [UP_LIVE] : []]);
   const list = rows.map(({ r, l, L, to, trains, buses, ran, over }) => {
     const count = r.T.counts[r.T.union[goToday(r.T, now)]] || [], next = trains[0], bus = buses.filter(b => b.t - from <= GO_SOON && (!next || b.t < next.t)).slice(0, 2), [n, b] = count[l] || [0, 0];
     const gap = !next || next.t - from > GO_GAP, no = [];
-    if (!ran) no.push(count.length && !n ? "No trains today." : "None stop here today."); else if (over) no.push(`${st.drive ? "None you'd make" : "No more trains"} ${now.min < GO_NIGHT || now.min >= 1080 ? "tonight" : "today"}.`);
+    if (!ran) no.push(st.to ? "None go there today." : count.length && !n ? "No trains today." : "None stop here today."); else if (over) no.push(`${st.drive ? "None you'd make" : "No more trains"} ${now.min < GO_NIGHT || now.min >= 1080 ? "tonight" : "today"}.`);
     if (gap && bus.length) no.push(`✕ Buses instead: ${goTimes(bus, now).join(", ")} (route ${[...new Set(bus.map(x => x.who))].join(", ")}).`);
     if (n && b >= 2 * n && !told.has(L)) no.push(`Mostly buses today: ${n} train${n > 1 ? "s" : ""} and ${b} buses from Union.`);
     told.add(L);
@@ -1110,8 +1194,9 @@ function goCard(st) {
     ${here ? "" : `<div class="dirn" data-brg="${bearing(last.pos, st).toFixed(1)}" data-d="${fmtDist(m)}" data-tail="${st.drive ? `about ${goDrive(st)}` : `${walk} min walk`}">
       <div class="row"><svg viewBox="-20 -20 40 40"><path class="arw" d="M0,-17 L12,11 L0,5 L-12,11 Z"/></svg>
       <div class="txt"><span class="you"><i>You:</i> <u></u> <a href="https://maps.apple.com/?daddr=${st.lat},${st.lon}&dirflg=${st.drive ? 'd' : 'w'}" target="_blank" rel="noopener">Maps ↗</a></span>
-      ${skipped ? `<span>${esc(skipped.name)} is nearer (${fmtDist(skipped.d)}), but ${later ? `its next train${!last.top.length && skipped.id !== "UN" ? " to Toronto" : ""}${skipped.drive ? " you could make" : ""} is ${goTime(later.t, now)}` : "has no trains this week"}.</span>` : ""}
+      ${skipped ? `<span>${esc(skipped.name)} is nearer (${fmtDist(skipped.d)}), but ${later ? `its next train${st.to ? " there" : !last.top.length && skipped.id !== "UN" ? " to Toronto" : ""}${skipped.drive ? " you could make" : ""} is ${goTime(later.t, now)}` : "has no trains this week"}.</span>` : ""}
       ${st.drive ? `<span>Trains from ${goTime(Math.ceil(from), now)}, when you could be there.</span>` : ""}</div></div></div>`}
+    ${off ? `<div class="sh-note off">${offHTML(off, st.to)}</div>` : ""}
     <div style="margin-top:8px">${list || `<div class="gorow"><div>No trains in the next week.</div></div>`}</div>
     <div class="sh-meta" style="margin-top:6px">From ${goAnd(rails.map((r, i) => `${r.whose}${i ? "" : " timetable"} of ${new Date(r.T.made).toLocaleDateString("en-CA", { month: "short", day: "numeric", timeZone: "UTC" })}`))}. Delays, cancellations and last-minute buses don't show here.${seat.length ? ` ${goAnd(seat.map(r => r.name))} tickets are for one particular train.` : ""}${rails.some(r => r.tag === "ONR") ? ` To confirm a Northlander, call <a href="tel:18004618558" target="_blank">1-800-461-8558</a>.` : ""}${old.length ? ` <span style="color:var(--warn)">This copy is old: ${goAnd(old.map(r => r.name))} may have changed it since.</span>` : ""}</div>`;
 }
@@ -1121,19 +1206,30 @@ function goCard(st) {
 // TTC_M isn't worth showing: by the time you got there it would be long gone. (In Toronto only the far northeast corner, by Steeles and Beare, is that far from a line.)
 const TTC_M = 15e3;
 async function gather(pos, feed) {
-  const lines = LINES.map(L => ({ L, near: Math.min(...L.dirs.flat().map(p => meters(pos, p))) }));
-  const trainsOf = pick => trains(pos, lines.filter(pick).map(l => l.L));
+  const to = goingTo(), offOf = (L, seq) => getOff(seq, pos, to) || turnsFor(seq, pos, to, L.dirs.find(d => d !== seq));
+  const lines = LINES.map(L => ({ L, near: Math.min(...L.dirs.flat().map(p => meters(pos, p))), dirs: L.dirs.filter(seq => !to || offOf(L, seq)) }));
+  const trainsOf = async pick => (await trains(pos, lines.filter(pick))).filter(v => !to || (v.approaching && (v.off = offOf(v.stop.on.L, v.stop.on.seq))));
   const [sc, tr] = await Promise.all([streetcars(pos, feed).catch(() => null), trainsOf(l => l.near <= NEAR_LINE).catch(() => null)]);
-  let all = [...(sc ? sc.cars : []), ...(tr || [])].sort(byDist);
+  const fleet = sc ? sc.cars : [], lost = []; let buses = sc ? sc.buses.sort(byDist) : [], close = buses.filter(b => b.d <= VERIFY_M), cars = fleet;
+  if (to) { // only what goes there; lost: cars that might, but TTC has them on no trip, or their route's layout didn't load
+    const cfg = await layouts([...fleet, ...close]), goes = v => {
+      const rc = cfg.get(v.route), dir = tripOf(rc, v);
+      if (!dir || !dir.stops.length) { if (!rc || rc.dirs.some(d => !d.bus && d.stops.length && getOff(d.all, pos, to, d.stops))) lost.push(v); return false; }
+      const back = !dir.bus && usualPattern(rc, v.route, dir.idx === "0" ? "1" : "0", fleet);
+      v.off = getOff(dir.all, pos, to, dir.stops) || (back && turnsFor(dir.all, pos, to, back.all, back.stops)); return v.off && !gone(dir.all, v.off.k, v);
+    };
+    cars = fleet.filter(goes); close = close.filter(goes);
+  }
+  const pick = list => (to ? handy(list) : list).sort(byDist);
+  let all = pick([...cars, ...(tr || [])]);
   // check farther lines whose trains could still be among the 5 nearest
   const d5 = all.length >= SHOW ? all[SHOW - 1].d : Infinity;
-  all = all.concat(await trainsOf(l => l.near > NEAR_LINE && l.near <= TTC_M && l.near - 1500 < d5).catch(() => [])).sort(byDist);
-  const top = all.filter(v => v.d <= TTC_M).slice(0, SHOW), buses = sc ? sc.buses.sort(byDist) : [], close = buses.filter(b => b.d <= VERIFY_M);
-  const fleet = sc ? sc.cars : [];
+  all = pick(all.concat(await trainsOf(l => l.near > NEAR_LINE && l.near <= TTC_M && l.near - 1500 < d5).catch(() => [])));
+  const top = all.filter(v => v.d <= TTC_M).slice(0, SHOW), far = top.length ? top[top.length - 1].d : NEAR_LINE;
   await fillHeadings([...top, ...close]).catch(() => {}); keepTrack();
   await Promise.all([describeStreetcars(pos, top.filter(v => v.kind === "sc"), fleet), describeStreetcars(pos, close, fleet)].map(p => p.catch(() => {})));
-  const reach = Math.max(top.length ? top[top.length - 1].d * 1.2 : 0, 500); // replacement buses this near are counted in the status line
-  return { pos, top, close, meta: { busesNear: buses.filter(b => b.d <= reach).length, scDown: !sc, trDown: !tr } };
+  const reach = Math.max(top.length ? far * 1.2 : 0, 500); // replacement buses this near are counted in the status line
+  return { pos, to, top, close, meta: { lost: lost.filter(c => c.kind === "sc" && c.d <= far).length, busesNear: buses.filter(b => b.d <= reach).length, scDown: !sc, trDown: !tr } };
 }
 
 // ---- full-screen radar ----------------------------------------------------
@@ -1162,7 +1258,7 @@ function geom() {
   const w = innerWidth, h = innerHeight, cs = getComputedStyle(safeEl);
   const st = parseFloat(cs.paddingTop) || 0, sb = parseFloat(cs.paddingBottom) || 0;
   // markers stay between the status line and the bottom edge; the radar centre (you + PING) is mid-screen
-  const topY = st + 58;
+  const say = $("#to").hidden ? 0 : 38, topY = st + 58 + say; // (the destination has a line of its own up there)
   const strip = $("#ride").offsetHeight; // "you're on…", when it's showing
   let botY = h - sb - 50 - (strip ? strip - 10 : 0), cy = h / 2;
   // a vehicle card is open: move the radar up into the space above it, so PING and the dots stay uncovered
@@ -1170,7 +1266,7 @@ function geom() {
   const card = $("#sheet");
   if (!card.hidden) {
     botY = Math.min(botY, card.offsetTop - 30);
-    cy = Math.min(h / 2, Math.max(st + 88, (topY + botY) / 2));
+    cy = Math.min(h / 2, Math.max(st + 88 + say, (topY + botY) / 2));
   }
   botY -= $("#go").offsetHeight; // the GO strip, when it's showing, with the hint line above it
   // yb: lowest a marker's centre may sit (over the hint line when there's no card; clear of the card when there is)
@@ -1543,7 +1639,7 @@ function vehicleCard(v) { // a streetcar or a train
   const tripNote = v.noTrip ? `<div class="sh-note">TTC's feed has this car on no trip, so no destination or arrival time. It may be out of service, or just not signed in.</div>` : "";
   const turnNote = turn ? `<div class="sh-turn">${turn.beforeYou ? "" : `↩\uFE0E Turns back at ${esc(turn.at)}. `}Doesn't go on to ${esc(turn.usual || "the end of the line")}.</div>` : "";
   return `${cardHead(badge, `${esc(v.routeName || "")}${dir ? ` · ${esc(dir)}` : ""}`, v.dest)}
-    ${verify}<div class="sh-big ${cls}">${big}</div>${turnNote}${tripNote}${why}
+    ${verify}<div class="sh-big ${cls}">${big}</div>${v.off ? `<div class="sh-note off">${offHTML(v.off, last.to)}</div>` : ""}${turnNote}${tripNote}${why}
     <div class="sh-meta">${meta.join(" · ")}</div>${stopHTML(v)}`;
 }
 function busCard(v) {
@@ -1597,7 +1693,7 @@ function stopHTML(v) {
     : go < 0 ? `${est}${fmtDist(-go)}${round} past the ${place}`
     : `${est}${fmtDist(go)}${round} from the ${place}${v.turn && v.turn.beforeYou ? ", turns back before it" : ""}`;
   const pos = last.pos, m = meters(pos, stop), near = !rail && !!stop.track && m <= NEAR_M, here = m <= (rail ? AT_STOP_M : POLE_M);
-  const gps = !rail && pos.acc ? `±${fmtAcc(pos.acc)}` : "", walk = Math.max(1, Math.round(m * 1.25 / 80)); // street grid ≈ 1.25 × straight line, 80 m/min
+  const gps = !rail && pos.acc ? `±${fmtAcc(pos.acc)}` : "", walk = walkMin(m);
   const others = (stop.others || []).map(o => ({ ...o, u: meters(pos, o), s: meters(stop, o) })).sort((a, b) => a.u - b.u);
   const where = rail ? (stop.platform ? `${stop.platform} platform` : "") : [stop.id && `stop #${stop.id}`, cornerOf(stop)].filter(Boolean).join(" · ");
   const you = rail ? (here ? "at the station" : "")
@@ -1636,7 +1732,9 @@ function updateDirections() { // the arrow and the sketch point where the radar 
 const LEGEND = `<span class="lg"><i class="on"></i><b>coming</b><i class="off"></i><b>moving away</b></span>`;
 const LEGEND_TURN = `<span class="lg"><i class="st"></i><b>short turn</b></span>`;
 function setHint() {
-  setHTML($("#hint"), !last ? "" : !last.top.length ? (last.meta.scDown || last.meta.trDown ? "Nothing found nearby" : last.stns.length ? `No streetcar or subway within ${TTC_M / 1000} km` : "No train within about an hour's drive")
+  setHTML($("#hint"), !last ? "" : !last.top.length && last.to && !last.meta.scDown && !last.meta.trDown ? (meters(last.pos, last.to) <= WALK_M ? "Nothing gets you nearer: you're a short walk away"
+      : known.length && nearestIdx(known, last.to).m > WALK_M ? `Nothing stops within a ${WALK_MIN} min walk of there` : last.stns.length ? "No streetcar or subway goes straight there" : "Nothing near you goes there without a transfer")
+    : !last.top.length ? (last.meta.scDown || last.meta.trDown ? "Nothing found nearby" : last.stns.length ? `No streetcar or subway within ${TTC_M / 1000} km` : "No train within about an hour's drive")
     : compassWaiting() ? "Tap anywhere to turn on the compass"
     : last.top.some(v => v.turn) ? LEGEND + LEGEND_TURN // no room for the tip on one line
     : LEGEND + (disk.get("tapped") ? "" : "· tap a dot for details"));
@@ -1702,7 +1800,8 @@ function updateCompassUI() {
 function showStatus() { // when the ping was made, how well the phone knows where you are, what was left out
   const m = last.meta, pos = last.pos, notes = [m.time];
   if (pos.live && pos.acc <= GPS_ACC) notes.push(`you ±${fmtAcc(pos.acc)}`);
-  if (m.busesNear) notes.push(`ignored ${m.busesNear} replacement bus${m.busesNear > 1 ? "es" : ""}`);
+  if (m.busesNear && !last.to) notes.push(`ignored ${m.busesNear} replacement bus${m.busesNear > 1 ? "es" : ""}`);
+  if (m.lost) notes.push(`left out ${m.lost} car${m.lost > 1 ? "s" : ""} on no trip`);
   if (m.scDown) notes.push(`<span class="warn">streetcar feed down</span>`);
   if (m.trDown) notes.push(`<span class="warn">train feed down</span>`);
   for (const [what, list] of [["didn't load", RAILS.filter(r => r.down)], ["out of date", RAILS.filter(r => r.T && r.T.stations.length && goToday(r.T, goNow()) < 0)]])
@@ -1712,7 +1811,7 @@ function showStatus() { // when the ping was made, how well the phone knows wher
   $("#status").innerHTML = notes.join(" · ");
 }
 async function ping() {
-  if (busy) return; busy = true; lastPing = Date.now(); asked = new Map();
+  if (busy) return; busy = true; drawTo(); lastPing = Date.now(); asked = new Map();
   feel({ prepare: true });
   const t0 = Date.now();
   document.body.classList.add("scanning"); sweepStart();
@@ -1732,6 +1831,7 @@ async function ping() {
     $("#status").innerHTML = `<span class="warn">${esc(e.message)}</span>`;
     feel({ notify: "error" });
   } finally { busy = false; }
+  if (again) { again = false; return void ping(); } // (the destination changed meanwhile)
   goLoad(); // (a few hours on, the timetable again)
   refine(); // a sharper fix may have arrived while this ping was running
 }
@@ -1750,10 +1850,85 @@ function show(found) {
   redraw(true);
   feelReveal(view.items.filter(it => it.v.kind !== "go"));
   sweepEnd(reveal ? SWEEP_MS + 40 : 0);
-  showStatus(); showWhere();
+  showStatus(); showWhere(); drawTo();
 }
 // The card first: the radar is laid out in the room the card leaves.
 function redraw(animate = false) { drawGo(); renderSheet(); render(animate); setHint(); }
+
+// ---- choosing a destination ---------------------------------------------------
+let again = false, known = [], offered = []; // known: every station and streetcar stop, by name; offered: what the list under the box shows
+function drawTo() { // the line at the top, where the pin was
+  const to = goingTo(), m = to && last ? meters(last.pos, to) : Infinity;
+  $("#to").hidden = !to; $("#toBtn").hidden = !!to; document.body.classList.toggle("bound", !!to);
+  setHTML($("#toName"), to ? `→ ${esc(to.name)}${m <= WALK_M ? ` <span>${walkMin(m)} min walk</span>` : ""}` : "");
+}
+function setDest(p) {
+  dest = p && { name: p.name, lat: p.lat, lon: p.lon, t: Date.now() }; disk.set("dest", dest);
+  if (dest) disk.set("dests", [{ name: p.name, sub: p.sub, lat: p.lat, lon: p.lon }, ...(disk.get("dests") || []).filter(d => d.name !== p.name)].slice(0, 5));
+  closeFind(); sel = null; feel({ selection: true }); drawTo(); redraw();
+  if (busy) again = true; else ping();
+}
+const SKIP = new Set("st street ave avenue rd road blvd dr drive and at the of toronto on ontario go station stop w west e east n north s south".split(" "));
+const words = s => s.normalize("NFD").replace(/[\u0300-\u036f'’.]/g, "").toLowerCase().split(/[^a-z0-9]+/).filter(w => w && !SKIP.has(w));
+const fits = (q, name) => { const has = words(name); return q.length > 0 && q.every(w => has.some(h => h.startsWith(w))); }; // every word typed starts one of its words
+async function knowPlaces() {
+  const seen = new Map(), list = [], add = (name, sub, { lat, lon }) => {
+    const key = words(name).sort().join(" "), at = seen.get(key) || seen.set(key, []).get(key); // ("Queen & Spadina" is "Spadina & Queen")
+    if (!at.some(o => meters(o, { lat, lon }) < 400)) { const p = { name, sub, lat, lon }; at.push(p); list.push(p); }
+  };
+  for (const L of LINES) for (const s of L.dirs[0]) add(s.name, `Line ${L.line} station`, s);
+  for (const r of RAILS) if (r.T) for (const [, name, lat, lon] of r.T.stations) add(name.replace(/ GO$/, ""), `${r.name} station`, { lat, lon });
+  known = list;
+  const cfgs = await Promise.all(ROUTES.filter(r => r[0] === "5").map(r => routeConfig(r).then(rc => [r, rc], () => null)));
+  for (const [r, rc] of cfgs.filter(Boolean)) for (const d of rc.dirs) if (!d.bus) for (const s of d.all) add(shortStop(s.title), `${r} stop`, s);
+}
+// Addresses and places by name: Natural Resources Canada's Geolocator, which is there for web pages to use. Asked only when Search is pressed, and
+// told only what was typed. It answers for all of Canada and guesses freely, so only what fits is kept.
+const GEO = "https://geolocator.api.geo.ca/?lang=en&keys=nominatim,locate&q=";
+async function lookUp(text) {
+  const q = words(text); let all = [];
+  for (const ask of /toronto/i.test(text) ? [text] : [`${text}, Toronto`, text]) {
+    const got = arr(await getJSON(GEO + encodeURIComponent(ask))).filter(r => r && r.name && r.province === "Ontario").map(r => {
+      const [name, ...more] = r.name.replace(/(^|, )(\d+\w?), /g, "$1$2 ").replace(/,? ?Ontario$/, "").split(", "), tag = String(r.tag), street = r.key === "locate";
+      return { name, sub: more.join(", ").replace(/\b(City|Town|Township|Municipality) Of /g, ""), lat: +r.lat, lon: +r.lng, fits: fits(q, r.name),
+        // of the street file, addresses and corners (not lanes, whole streets, lakes); of the map, not whole streets nor fire hydrants
+        ok: street ? /INTERPOLATED_POSITION/.test(tag) || (r.category === "Intersection" && !/\bLane\b/.test(r.name)) : !/highway|emergency|waterway/.test(tag), street };
+    }).filter(p => p.ok && (p.fits || !p.street) && (!known.length || nearestIdx(known, p).m < 30e3));
+    all = got.some(p => p.fits) ? got.filter(p => p.fits) : got;
+    all = all.filter((p, i) => all.findIndex(o => o.name === p.name && meters(o, p) < 400) === i).slice(0, 6);
+    if (all.length) break;
+  }
+  return all;
+}
+function offer(list, more = "") {
+  offered = list;
+  setHTML($("#places"), list.map((p, i) => {
+    const far = known.length && nearestIdx(known, p).m > WALK_M; // (nothing can get you there)
+    return `<button type="button" data-p="${i}">${esc(p.name)}<span>${esc(p.sub || "")}${far ? `${p.sub ? " · " : ""}<i class="warn">no stop within ${WALK_MIN} min walk</i>` : ""}</span></button>`;
+  }).join("") + more);
+}
+let typed = 0; // counts what's been typed and asked, so that a late answer isn't shown over a newer question
+function suggest() {
+  typed++;
+  const text = $("#q").value.trim(), q = words(text), low = text.toLowerCase(), rank = p => (p.name.toLowerCase().startsWith(low) ? 0 : 2) + (/stop$/.test(p.sub) ? 1 : 0);
+  if (!text) return offer(disk.get("dests") || []);
+  offer(known.filter(p => fits(q, p.name)).sort((a, b) => rank(a) - rank(b) || a.name.length - b.name.length).slice(0, 5),
+    text.length > 2 ? `<button type="button" class="look">Search for “${esc(text)}”<span>addresses and places</span></button>` : "");
+}
+async function search() {
+  const text = $("#q").value.trim(), n = ++typed; if (!text) return;
+  $("#q").blur(); offer([], `<p class="say">Searching…</p>`);
+  const got = await lookUp(text).catch(() => null), near = known.filter(p => fits(words(text), p.name)).slice(0, 3); if (n !== typed) return;
+  const list = [...near, ...(got || []).filter(p => !near.some(o => o.name === p.name && meters(o, p) < 400))];
+  offer(list, got === null ? `<p class="say warn">The address search didn't answer. Try again, or pick a stop.</p>` : !got.length ? `<p class="say">${list.length ? "No address or place" : "Nothing"} found for “${esc(text)}”.${list.length ? "" : " Try the address or the nearest corner."}</p>`
+    : `<p>Natural Resources Canada · © OpenStreetMap contributors</p>`);
+}
+function openFind() {
+  $("#info").hidden = true; if (sel) select(null);
+  $("#find").hidden = false; $("#q").value = ""; suggest(); $("#q").focus(); // (in the tap itself: iOS raises the keyboard only then)
+  knowPlaces().then(() => { if ($("#q").value && offered.length < 5 && !$("#find").hidden && !document.querySelector("#places p")) suggest(); }); // (streetcar stops come in a moment later)
+}
+function closeFind() { typed++; $("#find").hidden = true; $("#q").blur(); scrollTo(0, 0); } // (iOS can leave the page scrolled up where the keyboard was)
 
 // ---- on board: which vehicle are you on? -------------------------------------
 // Moving at a speed only a vehicle keeps up, you're on something. TTC reports where each of its vehicles is every 30 s
@@ -2046,11 +2221,21 @@ function tappedOn(e) {
 }
 $("#radar").addEventListener("click", e => {
   const v = tappedOn(e); // another dot with a card open: its card replaces that one; empty space: the card closes
+  if (!$("#find").hidden) return closeFind();
   if (v) { disk.set("tapped", 1); $("#info").hidden = true; feel({ selection: true }); }
   select(v);
 });
 $("#sheet").addEventListener("click", e => { if (e.target.closest("[data-close]")) select(null); });
 $("#ride").addEventListener("click", () => { if (ride) { $("#info").hidden = true; feel({ selection: true }); select(RIDE); } });
+$("#toBtn").addEventListener("click", openFind);
+$("#toName").addEventListener("click", openFind);
+$("#toClear").addEventListener("click", () => setDest(null));
+$("#q").addEventListener("input", suggest);
+$("#find form").addEventListener("submit", e => { e.preventDefault(); search(); });
+$("#find").addEventListener("click", e => {
+  const b = e.target.closest("[data-p]");
+  if (b) setDest(offered[+b.dataset.p]); else if (e.target.closest(".look")) search(); else if (e.target.closest("[data-close]")) closeFind();
+});
 $("#go").addEventListener("click", () => { $("#info").hidden = true; feel({ selection: true }); select(last.go); });
 setInterval(() => { // trains leave: the times move on while the page stays open
   if (document.visibilityState !== "visible" || !last || !last.stns.length || reveal) return;
@@ -2058,7 +2243,7 @@ setInterval(() => { // trains leave: the times move on while the page stays open
 }, 20e3);
 $("#info").addEventListener("click", e => { if (e.target.closest("[data-close]")) $("#info").hidden = true; });
 $("#infoBtn").addEventListener("click", () => {
-  const info = $("#info"); info.hidden = !info.hidden;
+  const info = $("#info"); info.hidden = !info.hidden; closeFind();
   if (info.hidden) return;
   showWhere();
   if (sel) select(null);
@@ -2086,6 +2271,7 @@ $("#feel").hidden = !taptic();
 $("#build").textContent = `Build ${document.querySelector('meta[name="build"]').content}${NATIVE ? " · iPhone app" : ""}`;
 updateCompassUI();
 render(false);
+drawTo(); if (goingTo()) knowPlaces().then(setHint);
 goLoad();
 ping();
 </script>

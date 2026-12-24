@@ -1537,31 +1537,32 @@ d, which, files = sys.argv[1], sys.argv[2], json.loads(sys.argv[3]); today = (da
 at = lambda k: f"{today + datetime.timedelta(days=k):%Y%m%d}"
 with zipfile.ZipFile(d + "/f.zip", "w") as z:
     for n, rows in files.items(): z.writestr(n + ".txt", chr(10).join(",".join(at(int(c[1:])) if c.startswith("@") else c for c in r.split(",")) for r in rows))
-b.RAIL[which] = (b.RAIL[which][0], 1, 1, 1); b.main(which, d + "/f.zip", out=d + "/o.json"); T = json.load(open(d + "/o.json")); out = {}
+b.RAIL[which] = (b.RAIL[which][0], 1, 1, 1); b.main(which, d + "/f.zip", out=d + "/o.json"); T = json.load(open(d + "/o.json")); out = {}; on = {}
 assert all(len({b[1] for x in T["boards"] for b in x if b[0] == l}) == 1 for l in range(len(T["lines"]))), "a line goes one way: its trains are counted by the day"
 for _, name, lat, lon, days in T["stations"]:
     for i, x in enumerate(days):
         for l, to, bus, gaps, who, *nos in T["boards"][x]:
             t = 0
             for n, g in enumerate(gaps):
-                t += g; k = (datetime.datetime.strptime(T["dates"][i], "%Y%m%d").date() - today).days; out.setdefault(name, {}).setdefault(str(k), []).append(f"{t // 60}:{t % 60:02d} {'to' if to else 'from'} {T['names'][who if isinstance(who, int) else who[n]]}{' #' + nos[0][n] if nos else ''}")
-print(json.dumps({"out": out, "counts": {str((datetime.datetime.strptime(x, "%Y%m%d").date() - today).days): [c[0] for c in T["counts"][T["union"][i]]] for i, x in enumerate(T["dates"])}}))`, dir, which, JSON.stringify(files)], { cwd: path.join(__dirname, ".."), encoding: "utf8" });
+                t += g; k = (datetime.datetime.strptime(T["dates"][i], "%Y%m%d").date() - today).days; out.setdefault(name, {}).setdefault(str(k), []).append(f"{t // 60}:{t % 60:02d} {'to' if to else 'from'} {T['names'][who if isinstance(who, int) else who[n]]}{' #' + nos[0][n] if nos else ''}"); on.setdefault(name, {})[f"{t // 60}:{t % 60:02d}"] = [T["stations"][x][1] for x in T["calls"][who if isinstance(who, int) else who[n]]]
+print(json.dumps({"out": out, "on": on, "counts": {str((datetime.datetime.strptime(x, "%Y%m%d").date() - today).days): [c[0] for c in T["counts"][T["union"][i]]] for i, x in enumerate(T["dates"])}}))`, dir, which, JSON.stringify(files)], { cwd: path.join(__dirname, ".."), encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr); return JSON.parse(r.stdout.trim().split("\n").pop());
 };
 const STOPT = "trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type", TRIPS = "route_id,service_id,trip_id,trip_headsign", STOPS = "stop_id,stop_name,stop_lat,stop_lon,stop_timezone", ROUTES = "route_id,route_short_name,route_long_name,route_type,route_color", CAL = "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date", EXC = "service_id,date,exception_type";
 
 test("VIA's builder: weekly calendars with their exceptions, trains days on the road, and only boardable stops in Canada of trains that call at Toronto", () => {
-  const { out, counts } = packed("via", { feed_info: ["feed_lang,feed_end_date", "en,@40"], routes: [ROUTES, "r,VIA Rail,Montréal - Toronto,2,FFCB06", "b,VIA Rail,Air Connect,3,FFCB06"],
+  const { out, on, counts } = packed("via", { feed_info: ["feed_lang,feed_end_date", "en,@40"], routes: [ROUTES, "r,VIA Rail,Montréal - Toronto,2,FFCB06", "b,VIA Rail,Air Connect,3,FFCB06"],
     stops: [STOPS, "1,Toronto,43.645,-79.38,America/Toronto", "2,Cobourg,43.968,-78.172,America/Toronto", "3,Montréal,45.5,-73.566,America/Toronto", "4,New York,40.75,-73.99,America/New_York", "7,Niagara Falls Station,43.1097,-79.0548,America/New_York", "8,Niagara Falls,43.1089,-79.0633,America/New_York", "5,Vancouver,49.27,-123.1,America/Vancouver", "6,Capreol,46.7,-80.9,America/Toronto"],
     calendar: [CAL, "daily,1,1,1,1,1,1,1,@-30,@30", "once,0,0,0,0,0,0,0,@-30,@30"], calendar_dates: [EXC, "daily,@2,2", "once,@-3,1"],
-    trips: [TRIPS + ",trip_short_name", "r,daily,east,Montréal,664", "r,daily,twin,Montréal,64", "r,daily,west,Toronto,69", "r,daily,ny,Toronto,98-63", "r,once,long,Toronto,2", "r,daily,other,Montréal,24", "b,daily,bus,Montréal,9"],
-    stop_times: [STOPT, "east,10:00:00,10:00:00,1,1,0", "east,11:10:00,11:10:00,2,2,0", "east,15:00:00,15:00:00,3,3,0", "twin,10:00:00,10:00:00,1,1,0", "twin,15:00:00,15:00:00,3,2,0", "west,18:00:00,18:00:00,3,1,0", "west,23:59:00,24:05:00,2,2,0", "west,25:15:00,25:15:00,1,3,0",
+    trips: [TRIPS + ",trip_short_name", "r,daily,twin,Montréal,64", "r,daily,east,Montréal,664", "r,daily,west,Toronto,69", "r,daily,ny,Toronto,98-63", "r,once,long,Toronto,2", "r,daily,other,Montréal,24", "r,daily,limited,Montréal,60", "b,daily,bus,Montréal,9"],
+    stop_times: [STOPT + ",drop_off_type", "limited,7:00:00,7:00:00,1,1,0,1", "limited,8:00:00,8:00:00,2,2,0,1", "limited,12:00:00,12:00:00,3,3,0,0", "east,10:00:00,10:00:00,1,1,0", "east,11:10:00,11:10:00,2,2,0", "east,15:00:00,15:00:00,3,3,0", "twin,10:00:00,10:00:00,1,1,0", "twin,15:00:00,15:00:00,3,2,0", "west,18:00:00,18:00:00,3,1,0", "west,23:59:00,24:05:00,2,2,0", "west,25:15:00,25:15:00,1,3,0",
       "ny,7:00:00,7:00:00,4,1,0", "ny,16:42:00,16:50:00,7,2,0", "ny,17:05:00,17:45:00,8,3,0", "ny,18:00:00,18:00:00,2,4,1", "ny,19:43:00,19:43:00,1,5,0", "long,17:00:00,17:00:00,5,1,0", "long,88:30:00,89:00:00,6,2,0", "long,96:00:00,96:00:00,1,3,0",
       "other,6:00:00,6:00:00,2,1,0", "other,,,6,2,0", "other,10:00:00,10:00:00,3,3,0", "bus,12:00:00,12:00:00,1,1,0", "bus,13:00:00,13:00:00,3,2,0"] });
-  assert.deepEqual(Object.keys(out).sort(), ["Capreol", "Cobourg", "Montréal", "Niagara Falls", "Union Station"]); assert.deepEqual(out["Niagara Falls"]["0"], ["17:45 to Union Station #98"], "Ontario's, by VIA's number, not Amtrak's"); assert.deepEqual(out["Union Station"]["0"], ["10:00 from Montréal #64/664"], "two trains at one minute are one time; not the bus");
-  assert.deepEqual(out.Cobourg["0"], ["24:05 to Union Station #69", "11:10 from Montréal #664"], "nor the train that lets off only, nor the one that never sees Toronto; after midnight is still last night's service"); assert.equal(out.Cobourg["2"], undefined, "a holiday");
-  assert.deepEqual(out.Capreol, { 0: ["17:00 to Union Station #2"] }, "three days after it set out"); assert.deepEqual(counts["0"], [3, 2], "in, out: the one from three days ago gets in tonight"); assert.deepEqual(counts["2"], [0, 0]);
+  assert.deepEqual(Object.keys(out).sort(), ["Capreol", "Cobourg", "Montréal", "Niagara Falls", "Union Station"]); assert.deepEqual(out["Niagara Falls"]["0"], ["17:45 to Union Station #98"], "Ontario's, by VIA's number, not Amtrak's"); assert.deepEqual(out["Union Station"]["0"], ["7:00 from Montréal #60", "10:00 from Montréal #64/664"], "two trains at one minute are one time; not the bus");
+  assert.deepEqual(out.Cobourg["0"], ["24:05 to Union Station #69", "8:00 from Montréal #60", "11:10 from Montréal #664"], "nor the train that lets off only, nor the one that never sees Toronto; after midnight is still last night's service"); assert.equal(out.Cobourg["2"], undefined, "a holiday");
+  assert.deepEqual(out.Capreol, { 0: ["17:00 to Union Station #2"] }, "three days after it set out"); assert.deepEqual(counts["0"], [3, 3], "in, out: the one from three days ago gets in tonight"); assert.deepEqual(counts["2"], [0, 0]);
   assert.equal(Object.keys(out.Cobourg).length, 31, "yesterday to the calendar's end, less the holiday");
+  assert.deepEqual(on["Union Station"], { "7:00": ["Montréal"], "10:00": ["Cobourg", "Montréal"] }, "where each lets you off: not where it only picks up, and either half of a joint train"); assert.deepEqual([on.Cobourg["24:05"], on.Montréal["18:00"], on["Niagara Falls"]["17:45"]], [["Union Station"], ["Cobourg", "Union Station"], ["Cobourg", "Union Station"]], "only what's still ahead");
 });
 
 test("the Northlander's builder: only the train out of a file that calls everything a bus, overnight stops on the right day, and northbound carried on past where the file leaves off", () => {
@@ -1586,6 +1587,19 @@ test("GO: the timetable that ships covers every station and line, and nothing in
     if (bus) assert.ok(w.every(k => /^\d+$/.test(T.names[k])), "a bus goes by its route number"); else assert.ok(w.every(k => !/^\d+$/.test(T.names[k])));
   }
   assert.ok(T.union.every(u => T.counts[u].length === 8));
+});
+
+test("the timetables that ship say where each train calls: past where it leaves, as far as where it's going, and expresses skip stops", () => {
+  for (const f of ["go", "via", "northlander"]) {
+    const T = JSON.parse(fs.readFileSync(path.join(SITE, `${f}-times.json`), "utf8")), short = s => s.replace(/ (GO|Station|Airport)$|^Durham College /g, ""); assert.equal(T.calls.length, T.names.length); let ends = 0, all = 0;
+    for (const c of T.calls) assert.ok(c.every((x, i) => T.stations[x] && (!i || x > c[i - 1])));
+    T.stations.forEach(([id], me) => { for (const b of new Set(T.stations[me][4])) for (const [, to, bus, , who] of T.boards[b]) for (const w of [].concat(who)) {
+      if (bus) { assert.equal(T.calls[w].length, 0); continue; }
+      const at = T.calls[w].map(x => T.stations[x]); assert.ok(!T.calls[w].includes(me), `${f} ${id}`); assert.ok(!to || at.some(s => /^Union/.test(s[1])), `${f} ${id}: toward Union calls there`); all++; if (at.some(s => short(s[1]) === short(T.names[w]))) ends++;
+    } });
+    assert.ok(ends > all * (f === "via" ? 0.6 : 0.95), `${f}: ${ends} of ${all} end where they say`); // (VIA's go on to Vancouver and New York)
+    if (f === "go") { const un = T.stations.findIndex(s => s[0] === "UN"), by = {}; for (const b of new Set(T.stations[un][4])) for (const [l, , bus, , who] of T.boards[b]) if (!bus) for (const w of [].concat(who)) (by[T.lines[l][0]] ||= new Set()).add(T.calls[w].length); assert.ok(by["Lakeshore West"].size > 3 && by["UP Express"].size >= 1, "not every train calls everywhere"); }
+  }
 });
 
 test("GO: the timetable builder refuses a feed that doesn't look right and keeps the old file", () => {
@@ -1761,4 +1775,132 @@ test("haptics are the app's only: the website never asks, and an app build witho
   assert.ok(await t.page.$eval("#feel", el => el.hidden));
   await tapEl(t.page, ".blip[data-i='0']"); await t.page.waitForTimeout(100);
   await done(t);
+});
+
+// ---- a destination: only what takes you there ----
+// A small made-up city: the 504 runs along King, a stop every 403 m from Alder (0) to Quince (16); the 510 along Spadina, across it at Gum (6), where you are.
+const STREETS = ["Alder", "Birch", "Cedar", "Dogwood", "Elm", "Fir", "Gum", "Hazel", "Iris", "Jack", "Kauri", "Larch", "Maple", "Nutmeg", "Oak", "Pine", "Quince"];
+const YOU = [43.6455, -79.3953], kingAt = i => ({ lat: YOU[0], lon: YOU[1] + (i - 6) * 0.005 }), spadinaAt = i => ({ lat: YOU[0] + (i - 3) * 0.0036, lon: YOU[1] });
+const layout = (route, name, stops, dirs) => ({ route: { tag: route, title: `${route}-${name}`, stop: stops.map((s, i) => ({ tag: `${route}s${i}`, stopId: String(9000 + i), ...s })),
+  direction: dirs.map(([tag, dirName, dest, seq]) => ({ tag, name: dirName, title: `${dirName} - ${route} ${name} towards ${dest}`, useForUI: "true", branch: route, stop: seq.map(i => ({ tag: `${route}s${i}` })) })) } });
+const upTo = (a, b) => Array.from({ length: Math.abs(b - a) + 1 }, (_, i) => a + Math.sign(b - a) * i);
+const CITY = {
+  504: layout("504", "King", STREETS.map((n, i) => ({ ...kingAt(i), title: `King St West At ${n} St` })), [["504_0_504", "East", "Quince", upTo(0, 16)], ["504_1_504", "West", "Alder", upTo(16, 0)], ["504_0_504S", "East", "Jack", upTo(0, 9)]]),
+  510: layout("510", "Spadina", upTo(0, 6).map(i => ({ ...spadinaAt(i), title: `Spadina Ave At ${["Queens Quay", "Front", "Wellington", "King", "Queen", "Dundas", "College"][i]} St` })), [["510_1_510", "North", "College", upTo(0, 6)], ["510_0_510", "South", "Queens Quay", upTo(6, 0)]]),
+};
+const car = (id, route, dirTag, p, more = {}) => ({ id: String(id), routeTag: String(route), dirTag, lat: String(p.lat), lon: String(p.lon), secsSinceReport: "5", speedKmHr: "0", heading: "90", ...more });
+const FLEET = [car(4401, 504, "504_0_504", kingAt(4)), car(4402, 504, "504_0_504", kingAt(7.5)), car(4403, 504, "504_1_504", kingAt(7)), car(4404, 504, "504_0_504S", kingAt(5)), car(4405, 510, "510_1_510", spadinaAt(2)),
+  car(4406, 504, "504_0_504", kingAt(1)), car(4407, 504, undefined, kingAt(5.5)), car(4408, 504, "504_0_504", kingAt(6.1))];
+const city = (cars = FLEET, ntas = {}) => url => {
+  const q = new URL(url), r = q.searchParams.get("r"), cmd = q.searchParams.get("command");
+  if (q.host === "ntas.ttc.ca") { const code = q.pathname.split("/").pop(); return ntas[code] ? [{ stopCode: code, ...ntas[code] }] : []; }
+  return cmd === "routeList" ? { route: Object.keys(CITY).map(tag => ({ tag })) } : cmd === "vehicleLocations" ? { vehicle: cars.filter(c => c.routeTag === r) } : cmd === "routeConfig" ? CITY[r] || null : {};
+};
+const bound = async (opts = {}, me = YOU, to = null) => {
+  const t = await phone(browser, opts); Object.assign(t, await replay(t.page, "king-spadina", { answer: city(opts.cars, opts.ntas) }));
+  if (to) await t.page.addInitScript(d => { if (!localStorage.getItem("railsonar.dest")) localStorage.setItem("railsonar.dest", JSON.stringify({ t: Date.now(), ...d })); }, to);
+  await t.page.goto(`${site.url}?lat=${me[0]}&lon=${me[1]}&fixed`); await settled(t.page); return t;
+};
+const settled = p => p.waitForFunction(() => last && !busy && !reveal, null, { timeout: 20000 });
+const seen = p => p.evaluate(() => last.top.map(v => +v.id || `${v.line} ${v.dest}`));
+const OAK = { name: "King & Oak", ...kingAt(14) }, hintOf = p => p.$eval("#hint", e => e.textContent), statusOf = p => p.$eval("#status", e => e.textContent);
+const typeTo = async (p, text) => { if (await p.$eval("#find", e => e.hidden)) await tapEl(p, await p.$eval("#to", e => e.hidden) ? "#toBtn" : "#toName"); await p.fill("#q", text); await p.waitForTimeout(250); };
+const listed = p => p.$$eval("#places button", bs => bs.map(b => [...b.childNodes].map(n => n.textContent).join(" | ")));
+
+test("destination: set by typing a stop, it leaves only the streetcars that take you there, and × brings the rest back", async () => {
+  const t = await bound(), p = t.page; assert.equal((await seen(p)).length, 5); assert.equal(await p.$eval("#to", e => e.hidden), true, "nothing but a pin until one is set");
+  await typeTo(p, "king oak"); assert.deepEqual((await listed(p))[0], "King & Oak | 504 stop"); assert.equal(t.searched.length, 0, "typing asks nobody");
+  await tapEl(p, "#places button"); await p.waitForFunction(() => last.to); await settled(p);
+  // gone: 4402 (450 m past you) · 4403 (the other way) · 4404 (turns back at Jack) · 4405 (another street) · 4407 (on no trip). 4408 is 40 m past the stop: maybe still at it
+  assert.deepEqual(await seen(p), [4408, 4401, 4406]); assert.match(await statusOf(p), /left out 1 car on no trip/); assert.equal(await p.$eval("#toName", e => e.textContent), "→ King & Oak");
+  assert.deepEqual([await p.$eval("#find", e => e.hidden), await p.$eval("#toBtn", e => e.hidden)], [true, true]);
+  assert.match(await cardOf(p, 1), /Get off at King & Oak [\d.]+ (m|km)|Get off at King & Oak /); assert.doesNotMatch(await sheetText(p), /min walk to King & Oak/, "it stops right there");
+  await tapEl(p, "#toClear"); await p.waitForFunction(() => !last.to); await settled(p);
+  assert.equal((await seen(p)).length, 5); assert.equal(await p.$eval("#to", e => e.hidden), true); await done(t);
+});
+
+test("destination: a stop counts up to a 15 minute walk away, only past yours, and only if the ride saves you walking", async () => {
+  const t = await bound(), p = t.page, north = (i, m) => ({ lat: kingAt(i).lat + m / 111130, lon: kingAt(i).lon });
+  const off = (to, dir = "504_0_504", from = kingAt(6)) => p.evaluate(async ([to, dir, from]) => { const d = (await routeConfig("504")).dirs.find(d => d.tag === dir), o = getOff(d.all, from, to, d.stops); return o && [o.name, Math.round(o.m)]; }, [to, dir, from]);
+  assert.deepEqual(await off(north(14, 955)), ["King & Oak", 955]); assert.equal(await off(north(14, 965)), null, "15 min is 960 m as the crow flies, at the pace the walking times use");
+  assert.equal(await off(north(3, 0)), null, "behind you"); assert.deepEqual(await off(north(3, 0), "504_1_504"), ["King & Dogwood", 0]);
+  assert.deepEqual(await off(north(12, 0), "504_0_504S"), null, "a short turn that ends 1.2 km before it"); assert.deepEqual(await off(north(10, 0), "504_0_504S"), ["King & Jack", 403], "one that ends a 6 min walk from it will do");
+  assert.equal(await off(north(6, 700)), null, "abreast of you: every stop on takes you further from it"); assert.equal(await off(north(7, 300), "504_0_504", north(6, 300)), null, "300 m to the stop and 300 m from the next is no less than the 400 m straight there");
+  const kept = await p.evaluate(() => [[100, 900, 1000], [1000, 1400, 1600], [2500, 3100], [4000]].map(l => handy(l.map(on => ({ off: { on } }))).map(v => v.off.on)));
+  assert.deepEqual(kept, [[100, 900], [1000, 1400], [2500], []], "a stop much further from you than another, or beyond walking, isn't offered"); await done(t);
+});
+
+test("destination: at the end of a line, what's coming in to turn round counts, and the card says so", async () => {
+  const cars = [car(4411, 504, "504_1_504", kingAt(2)), car(4412, 504, "504_0_504", kingAt(0)), car(4413, 504, "504_0_504", kingAt(1.5))];
+  const t = await bound({ cars }, [kingAt(0).lat, kingAt(0).lon], OAK), p = t.page; assert.deepEqual(await seen(p), [4412, 4411]);
+  assert.match(await cardOf(p, 1), /Turns round at King & Alder\. Then get off at King & Oak/); assert.match(await cardOf(p, 0), /(?<!Then g)Get off at King & Oak/); await done(t);
+  // Finch, the top of Line 1: a southbound train at the platform, one gone, two northbound on their way in
+  const L = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "web", "rail-lines.js"), "utf8").match(/RAIL_LINES = (.*);/)[1])[1], south = L.dirs.find(d => d[0][1] === "Finch"), north = L.dirs.find(d => d !== south), end = north[north.length - 1];
+  const ntas = { [south[0][0]]: { nextTrains: "0,9", directionText: "Southbound to Vaughan Metropolitan Centre" }, [south[1][0]]: { nextTrains: "1", directionText: "Southbound to Vaughan Metropolitan Centre" }, [end[0]]: { nextTrains: "2,7", directionText: "Northbound to Finch" } };
+  const f = await bound({ cars: [], ntas }, [south[0][2], south[0][3]], { name: "Union", lat: 43.645549, lon: -79.381488 });
+  const got = await f.page.evaluate(() => last.top.map(v => [v.dirName, v.off.name, v.off.turns || "", v.eta])); assert.ok(got.length >= 3, JSON.stringify(got));
+  assert.deepEqual(got[0].slice(0, 3), ["Southbound", "Union", ""]); assert.ok(got.filter(g => g[0] === "Northbound").length === 2 && got.every(g => g[0] === "Southbound" || g[2] === "Finch"), JSON.stringify(got));
+  assert.match(await cardOf(f.page, got.findIndex(g => g[2])), /Turns round at Finch\. Then get off at Union/); assert.deepEqual(f.errors, []); await f.ctx.close();
+});
+
+test("destination: when nothing goes there it says why, and what's kept is forgotten after 3 hours", async () => {
+  const says = async (to, me) => { const t = await bound({}, me, to), p = t.page; await p.waitForFunction(() => known.length > 80); await p.waitForTimeout(100); const r = [await seen(p), await hintOf(p), await p.$eval("#toName", e => e.textContent)]; await done(t); return r; };
+  const [a, b, c] = await Promise.all([says({ name: "Eglinton", lat: 43.704648, lon: -79.39889 }), says({ name: "Out there", lat: 43.6455, lon: -79.20 }), says({ name: "Round the corner", lat: YOU[0] + 0.0005, lon: YOU[1] + 0.001 })]);
+  assert.deepEqual(a.slice(0, 2), [[], "Nothing near you goes there without a transfer"]); assert.deepEqual(b.slice(0, 2), [[], "Nothing stops within a 15 min walk of there"]);
+  assert.deepEqual(c, [[], "Nothing gets you nearer: you're a short walk away", "→ Round the corner 2 min walk"]);
+  const t = await bound({}, YOU, { ...OAK, t: Date.now() - 2.9 * 3600e3 }), p = t.page; assert.equal((await seen(p)).length, 3, "still set after a reload");
+  await p.evaluate(() => { dest.t -= 0.2 * 3600e3; }); await tapEl(p, "#ping"); await p.waitForFunction(() => !last.to); await settled(p); assert.equal((await seen(p)).length, 5); assert.equal(await p.$eval("#to", e => e.hidden), true); await done(t);
+});
+
+test("destination: Search asks the government's address service for the typed words only, keeps what fits, and remembers the choice", async () => {
+  const R = (key, name, lat, lng, category = "", tag = [], province = "Ontario") => ({ key, name, lat, lng, category, tag, province });
+  const places = q => /offline/.test(q) ? null : /ago/i.test(q) ? [R("nominatim", "Art <b>Gallery</b> of Ontario, 317, Dundas Street West", 43.6536, -79.3928, "Tourism", ["tourism"]), R("locate", "Toronto Lake, Muskoka, Ontario (Lake)", 45.1, -79.75, "Lake", ["LOCATION"])]
+    : /oak/.test(q) ? [R("nominatim", "20, Oak Street, Gumtown", 43.6455, -79.3553, "Place", ["place"]), R("locate", "20 Oak Street, City Of Toronto, Ontario", 43.6457, -79.3553, "Street", ["INTERPOLATED_POSITION"]), R("locate", "Oak Street, City Of Toronto, Ontario", 43.65, -79.36, "Street", ["INTERPOLATED_CENTROID"]),
+      R("locate", "Lane North Oak & 20 Oak Street, City Of Toronto, Ontario", 43.65, -79.36, "Intersection", ["LOCATION"]), R("nominatim", "20, Oak Street, Winnipeg", 49.88, -97.1, "Place", ["place"], "Manitoba"), R("nominatim", "20, Oak Street, Thunder Bay", 48.4, -89.2, "Place", ["place"])] : [];
+  const t = await bound({ places }), p = t.page, find = async text => { await typeTo(p, text); await p.press("#q", "Enter"); await p.waitForFunction(() => !/Searching/.test(document.querySelector("#places").textContent)); return listed(p); };
+  assert.deepEqual(await find("20 oak"), ["20 Oak Street | Gumtown"], "the one address: no lanes, whole streets, other provinces or towns out of reach");
+  assert.deepEqual(t.searched, ["https://geolocator.api.geo.ca/?lang=en&keys=nominatim,locate&q=20%20oak%2C%20Toronto"], "one question, with nothing in it but what was typed");
+  assert.match(await p.$eval("#places p", e => e.textContent), /Natural Resources Canada · © OpenStreetMap contributors/);
+  assert.deepEqual(await find("AGO"), ["Art <b>Gallery</b> of Ontario | 317 Dundas Street West"], "a nickname only the search knows, and names are never taken as markup");
+  assert.deepEqual(await find("zzz"), []); assert.match(await p.$eval("#places", e => e.textContent), /Nothing found for “zzz”/); assert.deepEqual(t.searched.slice(-2).map(u => new URL(u).searchParams.get("q")), ["zzz, Toronto", "zzz"]);
+  assert.deepEqual(await p.evaluate(async () => { const k = known; known = []; const r = await lookUp("20 oak"); known = k; return r.map(p => p.sub); }), ["Gumtown", "Thunder Bay"], "with no stops loaded to judge by, all of Ontario");
+  assert.deepEqual(await find("offline"), []); assert.match(await p.$eval("#places", e => e.textContent), /didn't answer/);
+  await find("20 oak"); await tapEl(p, "#places button"); await p.waitForFunction(() => last.to); await settled(p); assert.deepEqual(await seen(p), [4408, 4401, 4406]); assert.match(await cardOf(p, 0), /Get off at King & Oak/);
+  await tapEl(p, "#toName"); assert.deepEqual(await listed(p), ["20 Oak Street | Gumtown"], "offered again next time"); assert.equal(await p.evaluate(() => document.activeElement.id), "q", "ready to type");
+  await tapEl(p, "#find [data-close]"); assert.equal(await p.$eval("#find", e => e.hidden), true); await done(t);
+});
+
+test("destination: on a small phone nothing covers the PING button, the line at the top stays in view, and the box can be typed in", async () => {
+  for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 664 }]) {
+    const t = await bound({ viewport }, YOU, { ...OAK, name: "The Very Long Name Of A Place To Go To, Toronto" }), p = t.page; await tapEl(p, '.blip[data-i="0"]'); await p.waitForTimeout(400);
+    const r = await p.evaluate(() => { const b = s => document.querySelector(s).getBoundingClientRect(); return { ping: b("#ping"), to: b("#to"), x: b("#toClear"), info: b("#compassBtn").width ? b("#compassBtn") : b("#infoBtn"), sheet: b("#sheet"), dots: view.items.map(i => i.y + view.G.cy) }; });
+    assert.ok(r.to.bottom <= r.ping.top, `the line ends ${r.to.bottom}, PING starts ${r.ping.top}`); assert.ok(r.ping.bottom <= r.sheet.top, `PING ends ${r.ping.bottom}, the card starts ${r.sheet.top}`);
+    assert.ok(r.to.right <= r.info.left && r.x.width >= 36 && r.x.right <= r.to.right + 1, "a long name is cut, not its ×"); assert.ok(r.dots.every(y => y > r.to.bottom), "no dot under the line");
+    await tapEl(p, "#sheet [data-close]"); await p.waitForTimeout(400); // with no card, dots due north, near and far, stay clear of the status line, a line lower than usual
+    const top = await p.evaluate(() => [16, 40, 900, 5000].map(d => { last.top = [{ ...last.top[0], d, brg: 0, lat: last.pos.lat + d / 111130, lon: last.pos.lon }]; redraw(); return view.items[0].y + view.G.cy - 13 - document.querySelector("#status").getBoundingClientRect().bottom; }));
+    assert.ok(top.every(y => y >= 0), `clear of the status line by ${top}`);
+    await tapEl(p, "#toName"); const f = await p.evaluate(() => { const c = getComputedStyle(document.querySelector("#q")); return [c.userSelect, parseFloat(c.fontSize) >= 16, document.querySelector("#sheet").hidden]; }); assert.deepEqual(f, ["text", true, true], "iOS neither blocks typing nor zooms in"); await done(t);
+  }
+});
+
+test("destination: changed while a ping is out, the radar is done again for the new one", async () => {
+  const t = await bound(), p = t.page; await p.waitForFunction(() => known.length > 0 || knowPlaces().then(() => true));
+  const during = o => p.evaluate(async o => { ping(); await new Promise(r => setTimeout(r, 120)); const out = busy; setDest(o); return out; }, o);
+  assert.equal(await during(OAK), true, "the ping was still out"); await p.waitForFunction(() => last.to && !busy && !reveal, null, { timeout: 10000 }); assert.deepEqual(await seen(p), [4408, 4401, 4406]);
+  assert.equal(await during(null), true); await p.waitForFunction(() => !last.to && !busy && !reveal, null, { timeout: 10000 }); assert.equal((await seen(p)).length, 5); await done(t);
+});
+
+const CALLS = { calls: [[0], [2], [1], [], [4]] }, TO_EX = { name: "Exhibition", lat: 43.6357, lon: -79.4190 };
+test("destination: stations stay only if a train from there goes, with just the lines that do; express trains that skip it don't count", async () => {
+  const go = { ...OUT, ...CALLS }, UN = [43.6458, -79.379], t = await bound({ go, now: SAT, cars: [] }, UN, TO_EX), p = t.page;
+  assert.match(await strip(p), /^GO ?Union 150 m · sched\. 10:47 → West Harbour$/); await tapEl(p, "#go"); const rows = await goRows(p); assert.equal(rows.length, 1); assert.match(rows[0], /Lakeshore West → West Harbour/);
+  assert.match(await sheetText(p), /Get off at Exhibition GO/); assert.deepEqual(await p.$$eval("#sheet .golive a", as => as.map(a => a.textContent)), ["GO live ↗"], "nor UP's link"); assert.equal(await hintOf(p), "No streetcar or subway goes straight there");
+  await done(t);
+  const skip = await bound({ go: { ...go, calls: [[0], [2], [], [], [4]] }, now: SAT, cars: [] }, UN, TO_EX); assert.equal(await strip(skip.page), "", "a train to West Harbour that doesn't call at Exhibition"); assert.equal(await skip.page.evaluate(() => last.stns.length), 0); await done(skip);
+  // a station by car is for when nothing else goes there: here the 504 does, until there are none
+  const far = { ...go, stations: go.stations.map(s => s[0] === "UN" ? ["UN", s[1], 43.6905, -79.3953, s[4]] : s) }, by = { name: "The Bandshell", lat: 43.640, lon: -79.4195 }, by504 = [car(4421, 504, "504_1_504", kingAt(8))];
+  const w = await bound({ go: far, now: SAT, cars: by504 }, YOU, by); assert.deepEqual([await seen(w.page), await strip(w.page)], [[4421], ""]); await done(w);
+  const n = await bound({ go: far, now: SAT, cars: [] }, YOU, by); assert.match(await strip(n.page), /^GO ?Union ~\d+ min drive/); await done(n);
+  // from Orillia, to Union: only Allandale, by its Toronto train, not Oshawa's; to Oshawa: no train goes there from up here
+  const o = await bound({ go, now: SAT, cars: [] }, [44.608, -79.42], { name: "Union", lat: 43.6455, lon: -79.381 }); assert.match(await strip(o.page), /^GO ?Allandale ~45 min drive · sched\. 11:20 → Union$/); await done(o);
 });
