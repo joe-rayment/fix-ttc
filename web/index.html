@@ -57,23 +57,30 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 #to button{border:0;background:none;color:var(--sonar);font:inherit;font-size:14px;font-weight:700;height:32px;padding:0 0 0 13px;cursor:pointer}
 #toName{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #toName span{font-weight:400;color:var(--muted)}
-#to #toClear{flex:none;width:38px;padding:0;color:var(--muted);font-size:20px;font-weight:400;line-height:1}
-#find{top:calc(var(--st) + 8px);bottom:auto;max-height:calc(100% - var(--st) - 16px);padding:10px 12px;z-index:2;animation-name:down}
-@keyframes down{from{transform:translateY(-16px);opacity:0}to{transform:none;opacity:1}}
-#find form{display:flex;align-items:center;gap:8px;margin:0}
-#find input{flex:1;min-width:0;height:40px;padding:0 12px;border-radius:12px;border:1px solid #1f4a3a;background:#06110d;color:var(--ink);font:inherit;outline:none;
-  -webkit-user-select:text;user-select:text;-webkit-appearance:none;appearance:none}
-#find input:focus{border-color:var(--sonar-dim)}
-#find input::-webkit-search-cancel-button{display:none}
-#places button{display:block;width:100%;padding:10px 4px;border:0;border-top:1px solid #ffffff12;background:none;color:var(--ink);font:inherit;font-weight:600;line-height:1.3;text-align:left;cursor:pointer}
-#places button:first-child{margin-top:8px}
-#places button span{display:block;font-size:13px;font-weight:400;color:var(--muted)}
-#places button.look{color:var(--sonar)}
-#places p{margin:0;padding:8px 4px 0;font-size:12px;color:var(--muted)}#places p.say{font-size:14px}
-#places .warn{color:var(--warn)}
+#to #toClear{flex:none;padding:0 13px 0 11px;margin-left:11px;border-left:1px solid var(--rule);color:var(--ink);font-weight:600}
+#to svg{flex:none;width:15px;height:32px;margin:0 -6px 0 11px;fill:var(--sonar)}
+#map{position:absolute;inset:0;z-index:3;overflow:hidden;background:#04100c;animation:mapin .28s ease-out}
+#map[hidden]{display:none}
+@keyframes mapin{from{opacity:0;transform:scale(1.06)}to{opacity:1;transform:none}}
+#map canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:pointer;outline:none}
+.mtop{position:absolute;left:0;right:0;top:0;padding:calc(var(--st) + 12px) 14px 34px 18px;display:flex;align-items:flex-start;gap:12px;pointer-events:none;
+  background:linear-gradient(#04100cf2 0%,#04100ccc 60%,#04100c00)}
+.mtop div{flex:1;min-width:0}
+.mtop b{display:block;font-size:24px;font-weight:700;line-height:1.2;letter-spacing:-.01em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mtop span{display:block;margin-top:3px;font-size:15px;color:var(--muted)}
+.mtop span.ok{color:var(--sonar)}.mtop span.warn{color:var(--warn)}
+.mtop .x{pointer-events:auto;width:40px;height:40px;font-size:24px;background:#12291fe6;color:var(--ink)}
+.mbot{position:absolute;left:0;right:0;bottom:0;padding:40px 14px calc(var(--sb) + 14px);display:flex;justify-content:center;gap:10px;pointer-events:none;
+  background:linear-gradient(#04100c00,#04100ce6 45%)}
+.mbot button{pointer-events:auto;flex:1 1 auto;min-width:0;max-width:240px;height:50px;padding:0 8px;border-radius:25px;border:1px solid #2f6b55;background:#0c1b16;color:var(--ink);font:inherit;font-size:15px;font-weight:600;white-space:nowrap;cursor:pointer}
+.mbot #mapOnly{border-color:var(--sonar);background:var(--sonar);color:#04130d;font-weight:700}
+.mbot #mapOnly.dull{border-color:#2f6b55;background:#0c1b16;color:var(--muted);font-weight:600}
+.mbot button[hidden]{display:none}
+@media (max-width:350px){.mbot{gap:8px;padding-left:10px;padding-right:10px}.mbot button{font-size:12.5px;padding:0 4px}}
+.mapping :is(#radar,#ping,#sweep,#top,#hint,#ride,#go,.sheet){visibility:hidden}
 #infoBtn,#compassBtn,#toBtn{pointer-events:auto;flex:none;width:32px;height:32px;border-radius:50%;border:1px solid var(--rule);
   background:#0c1b16cc;color:var(--muted);font:700 15px/1 Georgia,serif;font-style:italic;cursor:pointer}
-#toBtn{padding:0}#toBtn[hidden]{display:none}#toBtn svg{display:block;width:100%;height:100%;fill:none;stroke:var(--muted);stroke-width:2}
+#toBtn{padding:0}#toBtn[hidden]{display:none}#toBtn svg{display:block;width:100%;height:100%;fill:none;stroke:var(--muted);stroke-width:1.5}#toBtn .c{fill:var(--muted)}
 #compassBtn{display:none;padding:0}
 #compassBtn.show{display:block}
 #compassBtn svg{display:block;width:100%;height:100%}
@@ -215,9 +222,9 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 <div id="sweep"></div>
 <div id="edge"></div>
 <button id="ping" type="button" aria-label="Ping for the 5 nearest streetcars and trains">PING</button>
-<div id="top"><div id="say"><div id="to" hidden><button id="toName" type="button"></button><button id="toClear" type="button" aria-label="Clear the destination">×</button></div>
+<div id="top"><div id="say"><div id="to" hidden><svg viewBox="-7.5 -8 15 16"><path d="M0.0,-7.0 L6.1,-3.5 L6.1,3.5 L0.0,7.0 L-6.1,3.5 L-6.1,-3.5 Z"/></svg><button id="toName" type="button"></button><button id="toClear" type="button" aria-label="Clear: show everything again">Clear</button></div>
     <div id="status">Tap PING</div></div>
-  <button id="toBtn" type="button" aria-label="Set a destination"><svg viewBox="-16 -16 32 32"><path d="M0,9 C-3,4 -6,1 -6,-3 A6,6 0 0 1 6,-3 C6,1 3,4 0,9 Z"/><circle cy="-3" r="1.6"/></svg></button>
+  <button id="toBtn" type="button" aria-label="Where to? Show only what goes there"><svg viewBox="-16 -16 32 32"><path d="M-6.9,-4.0 L-3.5,-2.0 L-3.5,2.0 L-6.9,4.0 L-10.4,2.0 L-10.4,-2.0 Z M6.9,-4.0 L10.4,-2.0 L10.4,2.0 L6.9,4.0 L3.5,2.0 L3.5,-2.0 Z M-3.5,-10.0 L0.0,-8.0 L0.0,-4.0 L-3.5,-2.0 L-6.9,-4.0 L-6.9,-8.0 Z M3.5,-10.0 L6.9,-8.0 L6.9,-4.0 L3.5,-2.0 L0.0,-4.0 L0.0,-8.0 Z M-3.5,2.0 L0.0,4.0 L0.0,8.0 L-3.5,10.0 L-6.9,8.0 L-6.9,4.0 Z M3.5,2.0 L6.9,4.0 L6.9,8.0 L3.5,10.0 L0.0,8.0 L0.0,4.0 Z"/><path class="c" d="M0.0,-4.0 L3.5,-2.0 L3.5,2.0 L0.0,4.0 L-3.5,2.0 L-3.5,-2.0 Z"/></svg></button>
   <button id="compassBtn" type="button" aria-label="Compass"><svg viewBox="-16 -16 32 32"><g id="needle">
     <path class="n" d="M0,-11 L4,0 L-4,0 Z"/><path class="s" d="M0,11 L4,0 L-4,0 Z"/></g></svg></button>
   <button id="infoBtn" type="button" aria-label="About">i</button></div>
@@ -226,11 +233,6 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 <button id="go" type="button" hidden></button>
 
 <section id="sheet" class="sheet" hidden aria-live="polite"></section>
-<section id="find" class="sheet" hidden>
-  <form action="#"><input id="q" type="search" enterkeyhint="search" placeholder="Where to?" aria-label="Destination" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" maxlength="80">
-    <button class="x" type="button" data-close aria-label="Close">×</button></form>
-  <div id="places" aria-live="polite"></div>
-</section>
 <section id="info" class="sheet" hidden>
   <div class="sh-head"><div class="sh-title">Where's my friggin' streetcar</div><button class="x" type="button" data-close aria-label="Close">×</button></div>
   <p>The centre is you. Tap it to ping: the radar line sweeps round once and each vehicle lights up as the line
@@ -238,11 +240,14 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
     (along the track) and how far you are. Another dot swaps the card; empty space closes it. The radar turns with your
     phone, so up is the way you're facing; tap the compass for north-up. Only the 5 nearest are drawn;
     ones off the edge of the screen show their distance. A trip TTC runs as a lettered branch is labelled with it (504B).</p>
-  <p>Going somewhere? Tap the pin at the top and say where: a stop, a station, an address, a place. From then on you only see what gets you
-    there: streetcars and trains still coming to your stop that go on to one within a 15 min walk of it. Everything else is gone: the wrong way,
-    already past you, turning back too soon. No transfers: each has to go there itself. The card says where to get off. Tap × to see everything again; it
-    clears itself after 3 hours. Stops and stations come up as you type. Pressing Search sends the words you typed, and nothing about you, to Natural
-    Resources Canada's Geolocator, which looks up addresses and places (partly from © OpenStreetMap contributors).</p>
+  <p>Going somewhere? Tap the honeycomb at the top, then tap roughly where on the map. What lights up is a 15 min walk in every direction. From then
+    on you only see what gets you there: streetcars and trains still coming to your stop that go on to one in the lit area. Everything else is
+    gone: the wrong way, already past you, turning back too soon. No transfers: each has to go there itself. On the map, bright lines are the ones
+    you can ride from where you are, and once you've tapped, the ride that gets you there; green squares are GO, VIA and Northlander stations. The card says where to get off. Tap Clear, or Show
+    everything on the map, to go back; it clears itself after 3 hours. The map is part of this page, so what you tap isn't sent to anyone.
+    It contains information licensed under the <a href="https://open.canada.ca/en/open-government-licence-canada" target="_blank" rel="noopener">Open
+    Government Licence – Canada</a> and the <a href="https://www.ontario.ca/page/open-government-licence-ontario" target="_blank" rel="noopener">Open
+    Government Licence – Ontario</a>.</p>
   <p>Only real streetcars (TTC fleet #4400–4699) and subway/LRT trains are shown. Replacement buses running under streetcar
     route numbers never count toward the 5 nearest; within 150 m they appear as grey ✕ squares so you can check the
     vehicle in front of you. Arrows show direction of travel. Solid, glowing dots are coming toward you; hollow rings are moving away.</p>
@@ -296,6 +301,11 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
   <p class="build" id="build"></p>
 </section>
 
+<section id="map" hidden>
+  <canvas id="mapc" role="img" aria-label="Map. Tap roughly where you're going; pinch to zoom."></canvas>
+  <div class="mtop"><div aria-live="polite"><b id="mapName"></b><span id="mapSay"></span></div><button class="x" type="button" data-close aria-label="Close the map">×</button></div>
+  <div class="mbot"><button id="mapAll" type="button"></button><button id="mapOnly" type="button">Only what goes there</button></div>
+</section>
 <script src="rail-lines.js"></script>
 <script>
 "use strict";
@@ -560,7 +570,7 @@ const goingTo = () => dest && Date.now() - dest.t < DEST_KEEP_MS ? dest : null;
 // from where you'd get on, k: which stop that is }. null if it leaves you too far, or walking as much as with no ride. all: the trip's stops in order; board: those you can get on at
 function getOff(all, pos, to, board = all) {
   const yours = nearestIdx(board, pos), k = all.indexOf(board[yours.i]), { i, m } = nearestIdx(all.slice(k), to), at = all[k + i];
-  return i > 0 && m <= WALK_M && yours.m + m < meters(pos, to) ? { name: at.name || shortStop(at.title), m, on: yours.m, k } : null;
+  return i > 0 && m <= WALK_M && yours.m + m < meters(pos, to) ? { name: at.name || shortStop(at.title), m, on: yours.m, k, ride: all.slice(k, k + i + 1) } : null;
 }
 const GONE_M = 100; // this far past your stop, it has gone (nearer, it may be standing there: GPS can be that far out)
 function gone(all, k, v) { const go = alongTo(all, v, k); return go == null ? nearestIdx(all, v).i > k : go < -GONE_M; }
@@ -572,7 +582,7 @@ function turnsFor(all, pos, to, out, board) {
   const off = out && meters(all[all.length - 1], out[0]) < END_M && getOff(out, pos, to, board);
   return off && off.k === 0 ? { ...off, k: all.length - 1, turns: out[0].name || shortStop(out[0].title) } : null;
 }
-const offHTML = (off, to) => `${off.turns ? `Turns round at ${esc(off.turns)}. Then get` : "Get"} off at <b>${esc(off.name)}</b>${off.m > WALK_M_MIN ? ` · ${walkMin(off.m)} min walk to ${esc(to.name)}` : ""}`;
+const offHTML = off => `${off.turns ? `Turns round at ${esc(off.turns)}. Then get` : "Get"} off at <b>${esc(off.name)}</b>${off.m > WALK_M_MIN ? ` · ~${walkMin(off.m)} min walk to where you tapped` : ""}`;
 
 // ---- streetcars: live GPS (UmoIQ / NextBus) ---------------------------------
 // The streetcar routes as of December 2026 (5xx, and the 3xx night routes that mirror them). Their vehicles are asked
@@ -1201,7 +1211,7 @@ function goCard(st) {
       <div class="txt"><span class="you"><i>You:</i> <u></u> <a href="https://maps.apple.com/?daddr=${st.lat},${st.lon}&dirflg=${st.drive ? 'd' : 'w'}" target="_blank" rel="noopener">Maps ↗</a></span>
       ${skipped ? `<span>${esc(skipped.name)} is nearer (${fmtDist(skipped.d)}), but ${later ? `its next train${st.to ? " there" : !last.top.length && skipped.id !== "UN" ? " to Toronto" : ""}${skipped.drive ? " you could make" : ""} is ${goTime(later.t, now)}` : "has no trains this week"}.</span>` : ""}
       ${st.drive ? `<span>Trains from ${goTime(Math.ceil(from), now)}, when you could be there.</span>` : ""}</div></div></div>`}
-    ${off ? `<div class="sh-note off">${offHTML(off, st.to)}</div>` : ""}
+    ${off ? `<div class="sh-note off">${offHTML(off)}</div>` : ""}
     <div style="margin-top:8px">${list || `<div class="gorow"><div>No trains in the next week.</div></div>`}</div>
     <div class="sh-meta" style="margin-top:6px">From ${goAnd(rails.map((r, i) => `${r.whose}${i ? "" : " timetable"} of ${new Date(r.T.made).toLocaleDateString("en-CA", { month: "short", day: "numeric", timeZone: "UTC" })}`))}. Delays, cancellations and last-minute buses don't show here.${seat.length ? ` ${goAnd(seat.map(r => r.name))} tickets are for one particular train.` : ""}${rails.some(r => r.tag === "ONR") ? ` To confirm a Northlander, call <a href="tel:18004618558" target="_blank">1-800-461-8558</a>.` : ""}${old.length ? ` <span style="color:var(--warn)">This copy is old: ${goAnd(old.map(r => r.name))} may have changed it since.</span>` : ""}</div>`;
 }
@@ -1234,7 +1244,7 @@ async function gather(pos, feed) {
   await fillHeadings([...top, ...close]).catch(() => {}); keepTrack();
   await Promise.all([describeStreetcars(pos, top.filter(v => v.kind === "sc"), fleet), describeStreetcars(pos, close, fleet)].map(p => p.catch(() => {})));
   const reach = Math.max(top.length ? far * 1.2 : 0, 500); // replacement buses this near are counted in the status line
-  return { pos, to, top, close, meta: { lost: lost.filter(c => c.kind === "sc" && c.d <= far).length, busesNear: buses.filter(b => b.d <= reach).length, scDown: !sc, trDown: !tr, away: lines.every(l => l.near > TTC_M) } }; // away: out of town
+  return { pos, to, top, close, meta: { lost: lost.filter(c => c.kind === "sc" && c.d <= far).length, busesNear: buses.filter(b => b.d <= reach).length, scDown: !sc, trDown: !tr, trips: new Set(fleet.map(c => c.dirTag)), away: lines.every(l => l.near > TTC_M) } }; // away: out of town
 }
 
 // ---- full-screen radar ----------------------------------------------------
@@ -1644,7 +1654,7 @@ function vehicleCard(v) { // a streetcar or a train
   const tripNote = v.noTrip ? `<div class="sh-note">TTC's feed has this car on no trip, so no destination or arrival time. It may be out of service, or just not signed in.</div>` : "";
   const turnNote = turn ? `<div class="sh-turn">${turn.beforeYou ? "" : `↩\uFE0E Turns back at ${esc(turn.at)}. `}Doesn't go on to ${esc(turn.usual || "the end of the line")}.</div>` : "";
   return `${cardHead(badge, `${esc(v.routeName || "")}${dir ? ` · ${esc(dir)}` : ""}`, v.dest)}
-    ${verify}<div class="sh-big ${cls}">${big}</div>${v.off ? `<div class="sh-note off">${offHTML(v.off, last.to)}</div>` : ""}${turnNote}${tripNote}${why}
+    ${verify}<div class="sh-big ${cls}">${big}</div>${v.off ? `<div class="sh-note off">${offHTML(v.off)}</div>` : ""}${turnNote}${tripNote}${why}
     <div class="sh-meta">${meta.join(" · ")}</div>${stopHTML(v)}`;
 }
 function busCard(v) {
@@ -1737,7 +1747,9 @@ function updateDirections() { // the arrow and the sketch point where the radar 
 const LEGEND = `<span class="lg"><i class="on"></i><b>coming</b><i class="off"></i><b>moving away</b></span>`;
 const LEGEND_TURN = `<span class="lg"><i class="st"></i><b>short turn</b></span>`;
 function setHint() {
+  const go = last && last.to && !last.top.length && saidWays(waysTo(last.to));
   setHTML($("#hint"), !last ? "" : !last.top.length && last.to && !last.meta.scDown && !last.meta.trDown ? (meters(last.pos, last.to) <= WALK_M ? "Nothing gets you nearer: you're a short walk away"
+      : go ? `${go}, but none is coming now`
       : known.length && nearestIdx(known, last.to).m > WALK_M ? `Nothing stops within a ${WALK_MIN} min walk of there` : last.stns.length ? "No streetcar or subway goes straight there" : "Nothing near you goes there without a transfer")
     : !last.top.length ? (last.meta.scDown || last.meta.trDown ? "Nothing found nearby" : last.stns.length ? `No streetcar or subway within ${TTC_M / 1000} km` : "No train within about an hour's drive")
     : compassWaiting() ? "Tap anywhere to turn on the compass"
@@ -1858,82 +1870,213 @@ function show(found) {
   showStatus(); showWhere(); drawTo();
 }
 // The card first: the radar is laid out in the room the card leaves.
-function redraw(animate = false) { drawGo(); renderSheet(); render(animate); setHint(); }
+function redraw(animate = false) { drawGo(); renderSheet(); render(animate); setHint(); if (mapShown()) mapNews(); }
 
-// ---- choosing a destination ---------------------------------------------------
-let again = false, known = [], offered = []; // known: every station and streetcar stop, by name; offered: what the list under the box shows
-function drawTo() { // the line at the top, where the pin was
-  const to = goingTo(), m = to && last ? meters(last.pos, to) : Infinity;
+// ---- choosing a destination: a map you tap -----------------------------------
+// A honeycomb over Ontario. A tap lights the cell under your finger and the two rings round it: 19 cells that cover the same ground as a 15 min
+// walk in every direction. What's lit is what's set, however the map is closed. The map (web/map.json, built by tools/build_map.py) is this
+// site's own, so where you look and what you tap goes to nobody.
+let again = false, known = [], laid = new Map(); // known: every station and streetcar stop, by name; laid: route → its layout
+function drawTo() { // the line at the top, where the button was
+  const to = goingTo();
   $("#to").hidden = !to; $("#toBtn").hidden = !!to; document.body.classList.toggle("bound", !!to);
-  setHTML($("#toName"), to ? `→ ${esc(to.name)}${m <= WALK_M ? ` <span>${walkMin(m)} min walk</span>` : ""}` : "");
+  setHTML($("#toName"), to ? esc(to.name) : "");
 }
 function setDest(p) {
   dest = p && { name: p.name, lat: p.lat, lon: p.lon, t: Date.now() }; disk.set("dest", dest);
-  if (dest) disk.set("dests", [{ name: p.name, sub: p.sub, lat: p.lat, lon: p.lon }, ...(disk.get("dests") || []).filter(d => d.name !== p.name)].slice(0, 5));
-  closeFind(); sel = null; feel({ selection: true }); drawTo(); redraw();
+  sel = null; drawTo(); redraw();
   if (busy) again = true; else ping();
 }
-const SKIP = new Set("st street ave avenue rd road blvd dr drive and at the of toronto on ontario go station stop w west e east n north s south".split(" "));
-const words = s => s.normalize("NFD").replace(/[\u0300-\u036f'’.]/g, "").toLowerCase().split(/[^a-z0-9]+/).filter(w => w && !SKIP.has(w));
-const fits = (q, name) => { const has = words(name); return q.length > 0 && q.every(w => has.some(h => h.startsWith(w))); }; // every word typed starts one of its words
 async function knowPlaces() {
-  const seen = new Map(), list = [], add = (name, sub, { lat, lon }) => {
-    const key = words(name).sort().join(" "), at = seen.get(key) || seen.set(key, []).get(key); // ("Queen & Spadina" is "Spadina & Queen")
-    if (!at.some(o => meters(o, { lat, lon }) < 400)) { const p = { name, sub, lat, lon }; at.push(p); list.push(p); }
+  const seen = new Map(), list = [], add = (name, { lat, lon }) => {
+    const key = name.split(" & ").sort().join(), at = seen.get(key) || seen.set(key, []).get(key); // ("Queen & Spadina" is "Spadina & Queen")
+    if (!at.some(o => meters(o, { lat, lon }) < 400)) { const p = { name, lat, lon }; at.push(p); list.push(p); }
   };
-  for (const L of LINES) for (const s of L.dirs[0]) add(s.name, `Line ${L.line} station`, s);
-  for (const r of RAILS) if (r.T) for (const [, name, lat, lon] of r.T.stations) add(name.replace(/ GO$/, ""), `${r.name} station`, { lat, lon });
+  for (const L of LINES) for (const s of L.dirs[0]) add(s.name, s);
+  for (const r of RAILS) if (r.T) for (const [, name, lat, lon] of r.T.stations) add(name.replace(/ GO$/, ""), { lat, lon });
   known = list;
-  const cfgs = await Promise.all(ROUTES.filter(r => r[0] === "5").map(r => routeConfig(r).then(rc => [r, rc], () => null)));
-  for (const [r, rc] of cfgs.filter(Boolean)) for (const d of rc.dirs) if (!d.bus) for (const s of d.all) add(shortStop(s.title), `${r} stop`, s);
+  for (const [r, rc] of await layouts(ROUTES.map(route => ({ route })))) if (rc) { laid.set(r, rc); for (const d of rc.dirs) if (!d.bus) for (const s of d.all) add(shortStop(s.title), s); }
 }
-// Addresses and places by name: Natural Resources Canada's Geolocator, which is there for web pages to use. Asked only when Search is pressed, and
-// told only what was typed. It answers for all of Canada and guesses freely, so only what fits is kept.
-const GEO = "https://geolocator.api.geo.ca/?lang=en&keys=nominatim,locate&q=";
-async function lookUp(text) {
-  const q = words(text); let all = [];
-  for (const ask of /toronto/i.test(text) ? [text] : [`${text}, Toronto`, text]) {
-    const got = arr(await getJSON(GEO + encodeURIComponent(ask))).filter(r => r && r.name && r.province === "Ontario").map(r => {
-      const [name, ...more] = r.name.replace(/(^|, )(\d+\w?), /g, "$1$2 ").replace(/,? ?Ontario$/, "").split(", "), tag = String(r.tag), street = r.key === "locate";
-      return { name, sub: more.join(", ").replace(/\b(City|Town|Township|Municipality) Of /g, ""), lat: +r.lat, lon: +r.lng, fits: fits(q, r.name),
-        // of the street file, addresses and corners (not lanes, whole streets, lakes); of the map, not whole streets nor fire hydrants
-        ok: street ? /INTERPOLATED_POSITION/.test(tag) || (r.category === "Intersection" && !/\bLane\b/.test(r.name)) : !/highway|emergency|waterway/.test(tag), street };
-    }).filter(p => p.ok && (p.fits || !p.street) && (!known.length || nearestIdx(known, p).m < 30e3));
-    all = got.some(p => p.fits) ? got.filter(p => p.fits) : got;
-    all = all.filter((p, i) => all.findIndex(o => o.name === p.name && meters(o, p) < 400) === i).slice(0, 6);
-    if (all.length) break;
+// What to call a spot: after the stop or station by it, or else the neighbourhood or town
+function nameOf(p) {
+  const s = known.length && nearestIdx(known, p); if (s && s.m < 600) return `Near ${known[s.i].name}`;
+  const [x, y] = toFlat(p), g = $("#mapc").getContext("2d"); g.setTransform(1, 0, 0, 1, 0, 0); if (atlas.water.some(w => g.isPointInPath(w.path, x, y, "evenodd"))) return "Out on the water";
+  const t = atlas.names.length && nearestIdx(atlas.names, p); if (t && t.m < 5000) return `Near ${atlas.names[t.i].name}`;
+  return "The area you tapped";
+}
+// Every way the TTC's lines run: { name, color, all: its stops in order, stops: those you can get on at, back: the way it runs from the end }.
+// Streetcars by the trips out there now.
+function waysOut() {
+  const list = LINES.flatMap(L => L.dirs.map((seq, i) => ({ name: `Line ${L.line}`, color: L.color, all: seq, stops: seq, back: { all: L.dirs[1 - i], stops: L.dirs[1 - i] } }))), now = last ? last.meta.trips : new Set();
+  for (const [r, rc] of laid) for (const d of rc.dirs) if (!d.bus && d.stops.length && (now.size ? now.has(d.tag) : r[0] === "5")) list.push({ name: r, color: "#e8392f", all: d.all, stops: d.stops, back: usualPattern(rc, r, d.idx === "0" ? "1" : "0", []) });
+  return list;
+}
+const waysTo = to => handy(waysOut().map(o => ({ ...o, off: getOff(o.all, last.pos, to, o.stops) || (o.back && turnsFor(o.all, last.pos, to, o.back.all, o.back.stops)) })).filter(o => o.off));
+function saidWays(ways) { // "504 and Line 1 go there", nearest stop first
+  const names = [...new Set(ways.sort((a, b) => a.off.on - b.off.on).map(o => o.name))], more = names.length - 4;
+  return names.length ? `${goAnd(more > 0 ? [...names.slice(0, 4), `${more} more`] : names)} ${names.length > 1 ? "go" : "goes"} there` : "";
+}
+// What goes there from where you are without a transfer: { text, cls }
+function ridesTo(to, ways) {
+  const pos = last && last.pos; if (!pos) return { text: "" };
+  if (meters(pos, to) <= WALK_M) return { text: `A ${Math.max(1, walkMin(meters(pos, to)))} min walk from you`, cls: "ok" };
+  if (ways.length) return { text: saidWays(ways), cls: "ok" };
+  const found = { pos, to, top: [] }; goPlace(found); const st = found.stns.sort((a, b) => a.wait + 6 * a.drive - b.wait - 6 * b.drive)[0], n = st && goBoard(st).map(r => r.trains[0]).filter(Boolean).sort((a, b) => a.t - b.t)[0];
+  return n ? { text: `${RAILS.some(r => r.tag === n.tag) ? RAILS.find(r => r.tag === n.tag).name : "UP Express"} goes there from ${goName(st)}`, cls: "ok" } : laid.size ? { text: "Nothing goes straight there from near you", cls: "warn" } : { text: "" };
+}
+
+// Flat metres from Union Station, true round Toronto (Mercator, so a cell is a regular hexagon anywhere; up north it's up to 1/8 smaller)
+const FLAT = 6378137 * Math.cos(43.65 * Math.PI / 180), flatY = lat => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)), FLAT0 = flatY(UNION.lat);
+const toFlat = p => [(p.lon - UNION.lon) * Math.PI / 180 * FLAT, (flatY(p.lat) - FLAT0) * FLAT];
+const fromFlat = (x, y) => ({ lat: Math.atan(Math.exp(y / FLAT + FLAT0)) * 360 / Math.PI - 90, lon: UNION.lon + x / FLAT * 180 / Math.PI });
+const CELL = WALK_M / Math.sqrt(19 * Math.sqrt(3) / 2 / Math.PI), ROW = CELL * Math.sqrt(3) / 2; // m from a cell to the next (420), and between rows
+const cellXY = ([q, r]) => [CELL * (q + r / 2), ROW * r];
+function cellAt(x, y) {
+  const r = y / ROW, q = x / CELL - r / 2, s = -q - r; let Q = Math.round(q), R = Math.round(r); const S = Math.round(s), dq = Math.abs(Q - q), dr = Math.abs(R - r), ds = Math.abs(S - s);
+  if (dq > dr && dq > ds) Q = -R - S; else if (dr > ds) R = -Q - S;
+  return [Q, R];
+}
+const LIT = []; for (let q = -2; q <= 2; q++) for (let r = -2; r <= 2; r++) { const ring = Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)); if (ring <= 2) LIT.push([q, r, ring]); }
+const HEX = Array.from({ length: 6 }, (_, i) => { const a = Math.PI / 6 + i * Math.PI / 3; return [CELL / Math.sqrt(3) * Math.cos(a), CELL / Math.sqrt(3) * Math.sin(a)]; });
+
+const atlas = { water: [], rivers: [], roads: [], names: [], tags: [], tracks: [], got: null }; // the map, drawn from paths made once; tags: where street names can go
+function atlasLoad() {
+  return atlas.got ||= fetch("map.json").then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }).then(M => {
+    const line = (list, path = new Path2D(), close) => { // steps → a path, with the box it fills
+      let X = 0, Y = 0, box = [1e9, 1e9, -1e9, -1e9]; const pts = [];
+      for (let i = 0; i < list.length; i += 2) { X += list[i]; Y += list[i + 1]; const p = toFlat({ lon: X / M.k, lat: Y / M.k }); pts.push(p); if (i) path.lineTo(...p); else path.moveTo(...p); box = [Math.min(box[0], p[0]), Math.min(box[1], p[1]), Math.max(box[2], p[0]), Math.max(box[3], p[1])]; }
+      if (close) path.closePath(); return { path, box, pts };
+    };
+    atlas.water = M.water.map(rings => { const path = new Path2D(), all = rings.map(r => line(r, path, true)); return { path, box: all[0].box }; });
+    atlas.rivers = M.rivers.map(l => line(l));
+    atlas.roads = M.roads.map(([name, big, l]) => ({ name, big, ...line(l) }));
+    atlas.names = M.names.map(([name, x, y, size]) => { const p = { lon: x / M.k, lat: y / M.k }; return { name, size, ...p, at: toFlat(p) }; });
+    for (const r of atlas.roads) if (r.name) { // a name may go every 2.5 km along its street
+      let left = 900; for (let i = 1; i < r.pts.length; i++) { const [a, b] = [r.pts[i - 1], r.pts[i]], d = Math.hypot(b[0] - a[0], b[1] - a[1]); let t = left;
+        while (t < d) { atlas.tags.push({ name: r.name, big: r.big, at: [lerp(a[0], b[0], t / d), lerp(a[1], b[1], t / d)], a: Math.atan2(b[1] - a[1], b[0] - a[0]) }); t += 2500; } left = t - d; }
+    }
+    for (const r of atlas.roads) delete r.pts;
+  }).catch(() => { atlas.got = null; }); // (without it there are still the lines, the cells and you)
+}
+function tracksOf(to) { // the TTC's lines, stop to stop: each stretch of track once, and over it, bright, the rides from where you are: there, or anywhere
+  const at = new Map(), xy = s => at.get(s) || at.set(s, toFlat(s)).get(s), key = s => `${Math.round(s.lat * 2000)},${Math.round(s.lon * 1500)}`, paths = new Map(), done = new Set();
+  const lay = (color, on, all) => { const id = color + on, { path } = paths.get(id) || paths.set(id, { color, on, w: color === "#e8392f" ? 1.8 : 2.8, path: new Path2D() }).get(id);
+    for (let i = 1; i < all.length; i++) { const [a, b] = [all[i - 1], all[i]], j = id + [key(a), key(b)].sort().join(); if (!done.has(j)) { done.add(j); path.moveTo(...xy(a)); path.lineTo(...xy(b)); } } };
+  for (const rc of laid.values()) for (const d of rc.dirs) if (!d.bus) lay("#e8392f", false, d.all);
+  for (const L of LINES) lay(L.color, false, L.dirs[0]);
+  const ways = !last ? [] : to ? waysTo(to) : handy(waysOut().map(o => { const { i, m } = nearestIdx(o.stops, last.pos); return { ...o, off: { on: m, ride: o.all.slice(o.all.indexOf(o.stops[i])) } }; }));
+  for (const o of ways) lay(o.color, true, o.off.ride);
+  atlas.tracks = [...paths.values()].sort((a, b) => a.on - b.on); return ways;
+}
+const chart = { x: 0, y: 0, s: 1, pick: null, t: 0, frame: 0, move: null, blind: false }; // the middle of the view (flat metres), px per metre, the cell tapped and when; move: a glide under way; blind: opened before you were located
+const MAP_W = 11e3, MAP_S = [1 / 1900, 1 / 4]; // m across when it opens; furthest out and in
+const mapShown = () => !$("#map").hidden, mapDraw = () => { chart.frame ||= requestAnimationFrame(drawMap); };
+function mapTo(x, y, s) { // glide there
+  const from = { x: chart.x, y: chart.y, s: chart.s }, t0 = performance.now(); if (matchMedia("(prefers-reduced-motion:reduce)").matches) { Object.assign(chart, { x, y, s, move: null }); return mapDraw(); }
+  chart.move = t => { const f = Math.min(1, (t - t0) / 380), e = 1 - (1 - f) ** 3; chart.s = from.s * (s / from.s) ** e; chart.x = lerp(from.x, x, e); chart.y = lerp(from.y, y, e); if (f === 1) chart.move = null; }; mapDraw();
+}
+function mapHold() { // keep it over Ontario, and not further in or out than there's something to see
+  chart.s = Math.min(MAP_S[1], Math.max(MAP_S[0], chart.s)); chart.x = Math.min(45e4, Math.max(-42e4, chart.x)); chart.y = Math.min(68e4, Math.max(-22e4, chart.y));
+}
+function mapZoom(k, px, py) { // by k, about the point under your fingers
+  const w = innerWidth, h = innerHeight, s = Math.min(MAP_S[1], Math.max(MAP_S[0], chart.s * k)), dx = (px - w / 2), dy = (h / 2 - py);
+  chart.x += dx / chart.s - dx / s; chart.y += dy / chart.s - dy / s; chart.s = s; mapHold(); mapDraw();
+}
+function drawMap(t) {
+  chart.frame = 0; if (!mapShown()) return;
+  if (chart.move) { chart.move(t); mapDraw(); }
+  const c = $("#mapc"), g = c.getContext("2d"), w = innerWidth, h = innerHeight, D = Math.min(3, devicePixelRatio || 1), { x, y, s } = chart;
+  if (c.width !== Math.round(w * D) || c.height !== Math.round(h * D)) { c.width = Math.round(w * D); c.height = Math.round(h * D); }
+  const X = v => w / 2 + (v - x) * s, Y = v => h / 2 - (v - y) * s, L = x - w / 2 / s, R = x + w / 2 / s, B = y - h / 2 / s, T = y + h / 2 / s, seen = b => b[0] < R && b[2] > L && b[1] < T && b[3] > B;
+  const ramp = (v, a, b) => Math.min(1, Math.max(0, (v - a) / (b - a))), flat = () => g.setTransform(s * D, 0, 0, -s * D, (w / 2 - x * s) * D, (h / 2 + y * s) * D), px = () => g.setTransform(D, 0, 0, D, 0, 0);
+  px(); g.fillStyle = "#0b2119"; g.fillRect(0, 0, w, h); flat(); g.lineJoin = g.lineCap = "round";
+  g.fillStyle = "#04100c"; g.strokeStyle = "#1f7d56"; g.lineWidth = 1 / s;
+  for (const p of atlas.water) if (seen(p.box)) { g.fill(p.path, "evenodd"); g.stroke(p.path); }
+  g.strokeStyle = "#04100c"; g.lineWidth = 2.2 / s; if (s > 1 / 150) for (const p of atlas.rivers) if (seen(p.box)) g.stroke(p.path);
+  const street = ramp(s, 1 / 130, 1 / 45); // main streets come up as you go in
+  for (const big of [0, 1]) { g.strokeStyle = big ? "#86a397" : "#6fa08c"; g.globalAlpha = big ? 0.3 : 0.2 * street; g.lineWidth = (big ? 1.6 : 1) / s; if (big || street) for (const r of atlas.roads) if (r.big === big && seen(r.box)) g.stroke(r.path); }
+  g.globalAlpha = 1;
+  // the honeycomb, as far out as it can still be told apart
+  const cell = CELL * s, comb = ramp(cell, 8, 13);
+  if (comb) {
+    g.beginPath(); const a = HEX;
+    for (let r = Math.floor(B / ROW) - 1; r <= T / ROW + 1; r++) for (let q = Math.floor(L / CELL - r / 2) - 1; q <= R / CELL - r / 2 + 1; q++) { const [cx, cy] = cellXY([q, r]); g.moveTo(cx + a[5][0], cy + a[5][1]); g.lineTo(cx + a[0][0], cy + a[0][1]); g.lineTo(cx + a[1][0], cy + a[1][1]); g.lineTo(cx + a[2][0], cy + a[2][1]); }
+    g.strokeStyle = `rgba(56,227,154,${0.25 * comb})`; g.lineWidth = 0.9 / s; g.stroke();
   }
-  return all;
+  for (const k of atlas.tracks) { g.strokeStyle = k.color; g.globalAlpha = k.on ? 1 : 0.4; g.lineWidth = k.w * (k.on ? 1.35 : 0.8) * (0.6 + 0.4 * street) / s; g.stroke(k.path); } g.globalAlpha = 1;
+  if (chart.pick) {
+    const age = t - chart.t; let more = false;
+    for (const [dq, dr, ring] of LIT) { // lit from the middle out
+      const f = ramp(age, ring * 80, ring * 80 + 160); if (f < 1) more = true; const [cx, cy] = cellXY([chart.pick[0] + dq, chart.pick[1] + dr]);
+      g.beginPath(); HEX.forEach(([a, b], i) => { const k = 0.93; if (i) g.lineTo(cx + a * k, cy + b * k); else g.moveTo(cx + a * k, cy + b * k); }); g.closePath();
+      g.fillStyle = `rgba(56,227,154,${[0.72, 0.4, 0.26][ring] * f})`; g.fill(); g.strokeStyle = `rgba(56,227,154,${[1, 0.75, 0.55][ring] * f})`; g.lineWidth = Math.min(1.2, cell / 10) / s; g.stroke();
+    }
+    if (more) mapDraw();
+  }
+  // words, each where there's room, the ones that matter most first
+  px(); const taken = [[0, 0, w, 84], [0, h - 80, w, h]], said = new Map(), put = (text, cx, cy, font, color, a = 0, dx = 0) => {
+    g.font = font; const tw = g.measureText(text).width, c = Math.abs(Math.cos(a)), sn = Math.abs(Math.sin(a)), bw = tw * c + 13 * sn, bh = tw * sn + 13 * c, mx = cx + dx * (tw / 2 + 9), b = [mx - bw / 2 - 5, cy - bh / 2 - 3, mx + bw / 2 + 5, cy + bh / 2 + 3];
+    if (b[2] < 0 || b[0] > w || b[3] < 0 || b[1] > h || taken.some(k => b[0] < k[2] && b[2] > k[0] && b[1] < k[3] && b[3] > k[1])) return false;
+    taken.push(b); g.save(); g.translate(mx, cy); g.rotate(-a); g.textAlign = "center"; g.textBaseline = "middle"; g.lineWidth = 3.5; g.strokeStyle = "#071812"; g.strokeText(text, 0, 0); g.fillStyle = color; g.fillText(text, 0, 0); g.restore(); return true;
+  }, F = "-apple-system,system-ui,sans-serif";
+  if (chart.pick) { const [cx, cy] = cellXY(chart.pick), low = Y(cy) + cell * 2.45 + 9; put(`${WALK_MIN} min walk`, X(cx), low, `700 12px ${F}`, "#38e39a"); taken.push([X(cx) - cell * 2.4, Y(cy) - cell * 2.3, X(cx) + cell * 2.4, Y(cy) + cell * 2.3]); }
+  if (last) { const [a, b] = toFlat(last.pos), cx = X(a), cy = Y(b); g.fillStyle = "#38e39a33"; g.beginPath(); g.arc(cx, cy, 13, 0, 7); g.fill(); g.fillStyle = "#fff"; g.strokeStyle = "#071812"; g.lineWidth = 2; g.beginPath(); g.arc(cx, cy, 5.5, 0, 7); g.fill(); g.stroke(); put("you", cx, cy, `700 13px ${F}`, "#fff", 0, 1); taken.push([cx - 9, cy - 9, cx + 9, cy + 9]); }
+  const big = s < 1 / 700 ? 4000 : s < 1 / 260 ? 1000 : s < 1 / 90 ? 250 : 0; // how big a town has to be
+  if (s > 1 / 400 && s < 1 / 45 || s > 1 / 16) for (const r of RAILS) if (r.T) for (const [, name, lat, lon] of r.T.stations) { const [a, b] = toFlat({ lat, lon }), cx = X(a), cy = Y(b); if (cx < 0 || cx > w || cy < 0 || cy > h) continue; g.strokeStyle = "#00a550"; g.lineWidth = 1.6; g.fillStyle = "#071812"; g.beginPath(); g.rect(cx - 3, cy - 3, 6, 6); g.fill(); g.stroke(); if (s > 1 / 16) put(name.replace(/ (GO|Station)$/, ""), cx, cy, `600 11.5px ${F}`, "#fff", 0, 1); }
+  for (const n of atlas.names) if (n.size >= Math.max(big, 1) && (n.size < 1000 || s < 1 / 60)) put(n.name, X(n.at[0]), Y(n.at[1]), `600 13px ${F}`, "#c9dcd3");
+  if (s > 1 / 16) for (const L of LINES) for (const o of L.dirs[0]) { const [a, b] = toFlat(o), cx = X(a), cy = Y(b); g.fillStyle = "#fff"; g.beginPath(); g.arc(cx, cy, 2.6, 0, 7); g.fill(); put(o.name, cx, cy, `600 11.5px ${F}`, "#fff", 0, 1); }
+  if (street > 0.3) for (const k of atlas.tags) { if (k.at[0] < L || k.at[0] > R || k.at[1] < B || k.at[1] > T) continue; let a = k.a; if (a > Math.PI / 2) a -= Math.PI; else if (a <= -Math.PI / 2) a += Math.PI;
+    const cx = X(k.at[0]), cy = Y(k.at[1]), same = said.get(k.name) || []; if (!same.some(p => Math.hypot(p[0] - cx, p[1] - cy) < 320) && put(k.name, cx, cy, `500 11px ${F}`, "#8fb3a4", a)) said.set(k.name, [...same, [cx, cy]]); }
+  if (s > 1 / 60) for (const n of atlas.names) if (!n.size) put(n.name, X(n.at[0]), Y(n.at[1]), `600 11.5px ${F}`, "#b9cfc5");
 }
-function offer(list, more = "") {
-  offered = list;
-  setHTML($("#places"), list.map((p, i) => {
-    const far = known.length && nearestIdx(known, p).m > WALK_M; // (nothing can get you there)
-    return `<button type="button" data-p="${i}">${esc(p.name)}<span>${esc(p.sub || "")}${far ? `${p.sub ? " · " : ""}<i class="warn">no stop within ${WALK_MIN} min walk</i>` : ""}</span></button>`;
-  }).join("") + more);
+function mapWords() { // the lines, the words at the top and the buttons
+  const to = chart.pick && fromFlat(...cellXY(chart.pick)), ways = tracksOf(to), said = to ? ridesTo(to, ways) : { text: "Tap roughly where. Pinch to zoom." };
+  $("#mapName").textContent = to ? nameOf(to) : "Where to?"; const say = $("#mapSay"); say.textContent = said.text; say.className = said.cls || "";
+  $("#mapOnly").hidden = !to; $("#mapOnly").classList.toggle("dull", said.cls === "warn"); $("#mapAll").textContent = to ? "Show everything" : "Show everything near me";
 }
-let typed = 0; // counts what's been typed and asked, so that a late answer isn't shown over a newer question
-function suggest() {
-  typed++;
-  const text = $("#q").value.trim(), q = words(text), low = text.toLowerCase(), rank = p => (p.name.toLowerCase().startsWith(low) ? 0 : 2) + (/stop$/.test(p.sub) ? 1 : 0);
-  if (!text) return offer(disk.get("dests") || []);
-  offer(known.filter(p => fits(q, p.name)).sort((a, b) => rank(a) - rank(b) || a.name.length - b.name.length).slice(0, 5),
-    text.length > 2 ? `<button type="button" class="look">Search for “${esc(text)}”<span>addresses and places</span></button>` : "");
+function mapFit() { // round you, taking in where you've said, or Toronto if you're out of town
+  const to = goingTo(), w = innerWidth, h = innerHeight, pts = [last ? last.pos : UNION, ...(to ? [to] : last && last.meta.away ? [UNION] : [])].map(toFlat), xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const [L, R, B, T] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]; chart.blind = !last;
+  chart.s = Math.min(w / MAP_W, R > L ? (w - 110) / (R - L) : 1, T > B ? (h - 330) / (T - B) : 1); chart.x = (L + R) / 2; chart.y = (B + T) / 2 + (pts.length < 2 ? h * 0.1 / chart.s : 0); // (Toronto's land is to the north)
+  mapHold();
 }
-async function search() {
-  const text = $("#q").value.trim(), n = ++typed; if (!text) return;
-  $("#q").blur(); offer([], `<p class="say">Searching…</p>`);
-  const got = await lookUp(text).catch(() => null), near = known.filter(p => fits(words(text), p.name)).slice(0, 3); if (n !== typed) return;
-  const list = [...near, ...(got || []).filter(p => !near.some(o => o.name === p.name && meters(o, p) < 400))];
-  offer(list, got === null ? `<p class="say warn">The address search didn't answer. Try again, or pick a stop.</p>` : !got.length ? `<p class="say">${list.length ? "No address or place" : "Nothing"} found for “${esc(text)}”.${list.length ? "" : " Try the address or the nearest corner."}</p>`
-    : `<p>Natural Resources Canada · © OpenStreetMap contributors</p>`);
+function mapNews() { if (chart.blind && last && !chart.pick) mapFit(); mapWords(); mapDraw(); } // something has loaded, or you've moved
+function openMap() {
+  $("#info").hidden = true; if (sel) select(null); feel({ selection: true });
+  const to = goingTo(), news = () => { if (mapShown()) mapNews(); }; Object.assign(chart, { pick: to && cellAt(...toFlat(to)), t: 0, move: null });
+  $("#map").hidden = false; document.body.classList.add("mapping"); mapFit(); mapNews(); atlasLoad().then(news); knowPlaces().then(news);
 }
-function openFind() {
-  $("#info").hidden = true; if (sel) select(null);
-  $("#find").hidden = false; $("#q").value = ""; suggest(); $("#q").focus(); // (in the tap itself: iOS raises the keyboard only then)
-  knowPlaces().then(() => { if ($("#q").value && offered.length < 5 && !$("#find").hidden && !document.querySelector("#places p")) suggest(); }); // (streetcar stops come in a moment later)
+function closeMap(keep = true) { // what's lit is what's set
+  $("#map").hidden = true; document.body.classList.remove("mapping"); fingers.clear(); feel({ selection: true });
+  const pick = keep && chart.pick, was = goingTo(), to = pick && fromFlat(...cellXY(pick));
+  if (to ? !was || meters(was, to) > 1 : was) setDest(to ? { ...to, name: nameOf(to) } : null); else render(false);
 }
-function closeFind() { typed++; $("#find").hidden = true; $("#q").blur(); scrollTo(0, 0); } // (iOS can leave the page scrolled up where the keyboard was)
+function mapTap(px, py) {
+  const w = innerWidth, h = innerHeight; chart.pick = cellAt(chart.x + (px - w / 2) / chart.s, chart.y + (h / 2 - py) / chart.s); chart.t = performance.now(); feel({ selection: true }); mapWords(); mapDraw();
+  // from far out, go in until what's lit can be seen for what it is; and bring it out from under the words or your thumb
+  const [x, y] = cellXY(chart.pick), s = CELL * chart.s < 12 ? 18 / CELL : chart.s, r = CELL * 2.6 * s, ax = (x - chart.x) * chart.s + w / 2, ay = h / 2 - (y - chart.y) * chart.s;
+  const bx = Math.min(w - r - 8, Math.max(r + 8, ax)), by = Math.min(h - r - 110, Math.max(r + 110, ay)); if (s > chart.s || Math.hypot(bx - ax, by - ay) > 2) mapTo(x - (bx - w / 2) / s, y + (by - h / 2) / s, s);
+}
+const fingers = new Map(); let press = null, fling = null; // fingers down; press: one that hasn't moved yet, so may be a tap
+{
+  const c = $("#mapc"), lift = e => {
+    const f = fingers.get(e.pointerId); if (!f) return; fingers.delete(e.pointerId);
+    if (press && e.type === "pointerup") mapTap(e.clientX, e.clientY);
+    else if (fling && !fingers.size && e.timeStamp - fling.t < 60 && Math.hypot(fling.vx, fling.vy) > 0.25) mapTo(chart.x - fling.vx * 180 / chart.s, chart.y + fling.vy * 180 / chart.s, chart.s);
+    press = null; if (!fingers.size) fling = null;
+  };
+  c.addEventListener("pointerdown", e => { e.preventDefault(); try { c.setPointerCapture(e.pointerId); } catch {} fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); chart.move = null; press = fingers.size === 1 ? { x: e.clientX, y: e.clientY } : null; fling = null; });
+  c.addEventListener("pointermove", e => {
+    const f = fingers.get(e.pointerId); if (!f) return; const x = e.clientX, y = e.clientY;
+    if (press) { if (Math.hypot(x - press.x, y - press.y) < 12) return; press = null; } // (a clumsy tap is still a tap)
+    const o = [...fingers.values()].find(o => o !== f), dx = (x - f.x) / (o ? 2 : 1), dy = (y - f.y) / (o ? 2 : 1), was = o && Math.hypot(f.x - o.x, f.y - o.y), mid = o && [(f.x + o.x) / 2, (f.y + o.y) / 2];
+    if (!o) { const dt = Math.max(1, e.timeStamp - (fling ? fling.t : e.timeStamp - 16)); fling = { t: e.timeStamp, vx: lerp(fling ? fling.vx : 0, dx / dt, 0.4), vy: lerp(fling ? fling.vy : 0, dy / dt, 0.4) }; } else fling = null;
+    chart.x -= dx / chart.s; chart.y += dy / chart.s; f.x = x; f.y = y; if (o && was > 10) mapZoom(Math.hypot(x - o.x, y - o.y) / was, mid[0] + dx, mid[1] + dy); mapHold(); mapDraw();
+  });
+  c.addEventListener("pointerup", lift); c.addEventListener("pointercancel", lift);
+  c.addEventListener("wheel", e => { e.preventDefault(); chart.move = null; mapZoom(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002)), e.clientX, e.clientY); }, { passive: false });
+  for (const n of ["touchmove", "gesturestart"]) $("#map").addEventListener(n, e => e.preventDefault(), { passive: false }); // (or iOS zooms the page itself)
+}
 
 // ---- on board: which vehicle are you on? -------------------------------------
 // Moving at a speed only a vehicle keeps up, you're on something. TTC reports where each of its vehicles is every 30 s
@@ -2226,21 +2369,18 @@ function tappedOn(e) {
 }
 $("#radar").addEventListener("click", e => {
   const v = tappedOn(e); // another dot with a card open: its card replaces that one; empty space: the card closes
-  if (!$("#find").hidden) return closeFind();
   if (v) { disk.set("tapped", 1); $("#info").hidden = true; feel({ selection: true }); }
   select(v);
 });
 $("#sheet").addEventListener("click", e => { if (e.target.closest("[data-close]")) select(null); });
 $("#ride").addEventListener("click", () => { if (ride) { $("#info").hidden = true; feel({ selection: true }); select(RIDE); } });
-$("#toBtn").addEventListener("click", openFind);
-$("#toName").addEventListener("click", openFind);
-$("#toClear").addEventListener("click", () => setDest(null));
-$("#q").addEventListener("input", suggest);
-$("#find form").addEventListener("submit", e => { e.preventDefault(); search(); });
-$("#find").addEventListener("click", e => {
-  const b = e.target.closest("[data-p]");
-  if (b) setDest(offered[+b.dataset.p]); else if (e.target.closest(".look")) search(); else if (e.target.closest("[data-close]")) closeFind();
-});
+$("#toBtn").addEventListener("click", openMap);
+$("#toName").addEventListener("click", openMap);
+$("#toClear").addEventListener("click", () => { feel({ selection: true }); setDest(null); });
+$("#map .x").addEventListener("click", () => closeMap());
+$("#mapOnly").addEventListener("click", () => closeMap());
+$("#mapAll").addEventListener("click", () => closeMap(false));
+addEventListener("keydown", e => { if (e.key === "Escape" && mapShown()) closeMap(); });
 $("#go").addEventListener("click", () => { $("#info").hidden = true; feel({ selection: true }); select(last.go); });
 setInterval(() => { // trains leave: the times move on while the page stays open
   if (document.visibilityState !== "visible" || !last || !last.stns.length || reveal) return;
@@ -2248,7 +2388,7 @@ setInterval(() => { // trains leave: the times move on while the page stays open
 }, 20e3);
 $("#info").addEventListener("click", e => { if (e.target.closest("[data-close]")) $("#info").hidden = true; });
 $("#infoBtn").addEventListener("click", () => {
-  const info = $("#info"); info.hidden = !info.hidden; closeFind();
+  const info = $("#info"); info.hidden = !info.hidden;
   if (info.hidden) return;
   showWhere();
   if (sel) select(null);
@@ -2265,7 +2405,7 @@ $("#compassBtn").addEventListener("click", e => {
   }
   updateCompassUI(); redraw(); kick();
 });
-addEventListener("resize", () => { fitScreen(); render(false); });
+addEventListener("resize", () => { fitScreen(); render(false); mapDraw(); });
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") { noTaps(); clearTimeout(lookT); lookT = 0; return watchStop(); } // no GPS, no taps, while you're not looking
   if (ride && !looking) look();

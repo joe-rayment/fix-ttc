@@ -54,7 +54,7 @@ test("build is stamped, carries the rail data in the page and serves every web f
   assert.match(html, /<meta name="build" content="[0-9a-f]{7} · \d{4}-\d{2}-\d{2}">/);
   assert.match(html, /<script>window\.RAIL_LINES = \{"1":/);
   assert.doesNotMatch(html, /<script[^>]+src=/, "the page loads no other script");
-  for (const f of ["manifest.webmanifest", "go-times.json", "via-times.json", "northlander-times.json", "icon-180.png", "icon-512.png", "web/index.html"]) assert.ok(fs.existsSync(path.join(SITE, f)), f);
+  for (const f of ["manifest.webmanifest", "go-times.json", "via-times.json", "northlander-times.json", "map.json", "icon-180.png", "icon-512.png", "web/index.html"]) assert.ok(fs.existsSync(path.join(SITE, f)), f);
 });
 
 test("rail data covers Lines 1, 2, 4, 5 and 6", () => {
@@ -1809,19 +1809,88 @@ const bound = async (opts = {}, me = YOU, to = null) => {
 const settled = p => p.waitForFunction(() => last && !busy && !reveal, null, { timeout: 20000 });
 const seen = p => p.evaluate(() => last.top.map(v => +v.id || `${v.line} ${v.dest}`));
 const OAK = { name: "King & Oak", ...kingAt(14) }, hintOf = p => p.$eval("#hint", e => e.textContent), statusOf = p => p.$eval("#status", e => e.textContent);
-const typeTo = async (p, text) => { if (await p.$eval("#find", e => e.hidden)) await tapEl(p, await p.$eval("#to", e => e.hidden) ? "#toBtn" : "#toName"); await p.fill("#q", text); await p.waitForTimeout(250); };
-const listed = p => p.$$eval("#places button", bs => bs.map(b => [...b.childNodes].map(n => n.textContent).join(" | ")));
+const mapped = p => p.waitForFunction(() => mapShown() && atlas.roads.length && laid.size > 1 && !chart.move && !chart.frame && !document.querySelector("#map").getAnimations().length, null, { timeout: 15000 });
+const spot = (p, at) => p.evaluate(({ lat, lon }) => { const [x, y] = toFlat({ lat, lon }); return [innerWidth / 2 + (x - chart.x) * chart.s, innerHeight / 2 - (y - chart.y) * chart.s]; }, at); // where a place is on the screen
+const tapMap = async (p, at) => { await p.touchscreen.tap(...await spot(p, at)); await p.waitForTimeout(450); await mapped(p); };
+const words = p => p.evaluate(() => ["mapName", "mapSay", "mapAll", "mapOnly"].map(id => { const e = document.getElementById(id); return e.offsetWidth ? e.textContent : ""; }));
 
-test("destination: set by typing a stop, it leaves only the streetcars that take you there, and × brings the rest back", async () => {
-  const t = await bound(), p = t.page; assert.equal((await seen(p)).length, 5); assert.equal(await p.$eval("#to", e => e.hidden), true, "nothing but a pin until one is set");
-  await typeTo(p, "king oak"); assert.deepEqual((await listed(p))[0], "King & Oak | 504 stop"); assert.equal(t.searched.length, 0, "typing asks nobody");
-  await tapEl(p, "#places button"); await p.waitForFunction(() => last.to); await settled(p);
+test("destination: tap the honeycomb, tap roughly where, and only the streetcars that take you there are left; Clear brings the rest back", async () => {
+  const t = await bound(), p = t.page, asked = []; p.on("request", r => asked.push(r.url())); assert.equal((await seen(p)).length, 5); assert.equal(await p.$eval("#to", e => e.hidden), true, "nothing but a button until one is set");
+  await tapEl(p, "#toBtn"); await mapped(p); assert.deepEqual(await words(p), ["Where to?", "Tap roughly where. Pinch to zoom.", "Show everything near me", ""]); assert.equal(await p.evaluate(() => chart.pick), null, "nothing lit");
+  const [x, y] = await spot(p, { lat: YOU[0], lon: YOU[1] }), size = p.viewportSize(); assert.ok(Math.abs(x - size.width / 2) < 2 && y > size.height * 0.5 && y < size.height * 0.7, "round you, with more to the north than of the lake"); assert.ok(await p.evaluate(() => innerWidth / chart.s) >= 10e3, "a big area");
+  await tapMap(p, OAK); const [name, say, all, only] = await words(p); assert.equal(name, "Near King & Oak"); assert.equal(say, "504 goes there"); assert.deepEqual([all, only], ["Show everything", "Only what goes there"]);
+  assert.equal((await seen(p)).length, 5, "nothing changes until you go back"); await tapEl(p, "#mapOnly"); await p.waitForFunction(() => last.to); await settled(p); assert.equal(await p.$eval("#map", e => e.hidden), true);
   // gone: 4402 (450 m past you) · 4403 (the other way) · 4404 (turns back at Jack) · 4405 (another street) · 4407 (on no trip). 4408 is 40 m past the stop: maybe still at it
-  assert.deepEqual(await seen(p), [4408, 4401, 4406]); assert.match(await statusOf(p), /left out 1 car on no trip/); assert.equal(await p.$eval("#toName", e => e.textContent), "→ King & Oak");
-  assert.deepEqual([await p.$eval("#find", e => e.hidden), await p.$eval("#toBtn", e => e.hidden)], [true, true]);
-  assert.match(await cardOf(p, 1), /Get off at King & Oak [\d.]+ (m|km)|Get off at King & Oak /); assert.doesNotMatch(await sheetText(p), /min walk to King & Oak/, "it stops right there");
-  await tapEl(p, "#toClear"); await p.waitForFunction(() => !last.to); await settled(p);
-  assert.equal((await seen(p)).length, 5); assert.equal(await p.$eval("#to", e => e.hidden), true); await done(t);
+  assert.deepEqual(await seen(p), [4408, 4401, 4406]); assert.match(await statusOf(p), /left out 1 car on no trip/); assert.equal(await p.$eval("#toName", e => e.textContent), "Near King & Oak");
+  assert.equal(await p.$eval("#toBtn", e => e.hidden), true); assert.match(await cardOf(p, 1), /Get off at King & (Nutmeg|Oak|Pine)( · ~[1-4] min walk to where you tapped)? /);
+  assert.equal(await p.$eval("#toClear", e => e.textContent), "Clear"); await tapEl(p, "#toClear"); await p.waitForFunction(() => !last.to); await settled(p);
+  assert.equal((await seen(p)).length, 5); assert.equal(await p.$eval("#to", e => e.hidden), true);
+  assert.deepEqual([...new Set(asked.map(u => new URL(u).host))].filter(h => !/umoiq|ttc\.ca|127\.0\.0\.1/.test(h)), [], "no map service, no address search"); assert.equal(asked.filter(u => /map\.json/.test(u)).length, 1); await done(t);
+});
+
+test("destination: what's lit is what's set, whichever way the map is closed, and a look at the map changes nothing", async () => {
+  const t = await bound({}, YOU, OAK), p = t.page, cell = () => p.evaluate(() => chart.pick && fromFlat(...cellXY(chart.pick))), pings = () => p.evaluate(() => lastPing), reopen = async () => { await tapEl(p, "#toName"); await mapped(p); };
+  await reopen(); const lit = await cell(); assert.ok(Math.hypot((lit.lat - OAK.lat) * 111130, (lit.lon - OAK.lon) * 80650) < 243, "opens with it lit"); const [x, y] = await spot(p, OAK), you = await spot(p, { lat: YOU[0], lon: YOU[1] }); for (const [a, b] of [[x, y], you]) assert.ok(a > 20 && a < 370 && b > 84 && b < 580, "both in view");
+  await tapEl(p, "#mapOnly"); await p.waitForFunction(() => !mapShown()); await settled(p); const at = await pings();
+  for (const close of ["#map .x", "#mapOnly", "Escape"]) { await reopen(); if (close === "Escape") await p.keyboard.press(close); else await tapEl(p, close); assert.equal(await p.evaluate(() => mapShown() || busy), false); } assert.equal(await pings(), at, "no new ping for a look");
+  await reopen(); await tapMap(p, { ...kingAt(1), name: "" }); await tapEl(p, "#map .x"); await p.waitForFunction(() => /Birch|Alder|Cedar/.test(last.to.name)); await settled(p); assert.deepEqual(await seen(p), [4403], "moved: the other way now");
+  await reopen(); await tapEl(p, "#mapAll"); await p.waitForFunction(() => !last.to); await settled(p); assert.equal((await seen(p)).length, 5); assert.equal(await p.evaluate(() => localStorage.getItem("railsonar.dest")), "null"); await done(t);
+});
+
+test("destination: the lit cells cover the ground of a 15 min walk, true to scale, and a tap lights the cell under it", async () => {
+  const t = await bound(), p = t.page, r = await p.evaluate(() => {
+    const area = LIT.length * CELL * CELL * Math.sqrt(3) / 2, out = { n: LIT.length, area: area / (Math.PI * WALK_M ** 2), off: 0, back: 0, wrong: 0, far: 0 }, near = { lat: 43.7, lon: -79.4 };
+    for (let i = 0; i < 400; i++) { const a = { lat: 43.58 + (i * 0.618 % 1) * 0.3, lon: -79.65 + (i * 0.377 % 1) * 0.55 }, b = { lat: a.lat + 0.01, lon: a.lon - 0.012 }, [ax, ay] = toFlat(a), [bx, by] = toFlat(b), z = fromFlat(ax, ay);
+      out.off = Math.max(out.off, Math.abs(Math.hypot(ax - bx, ay - by) / meters(a, b) - 1)); out.back = Math.max(out.back, meters(a, z)); const c = cellAt(ax, ay), d = q => { const [x, y] = cellXY(q); return Math.hypot(x - ax, y - ay); };
+      if (LIT.some(([q, r]) => d([c[0] + q, c[1] + r]) < d(c) - 1e-6)) out.wrong++; out.far = Math.max(out.far, d(c)); }
+    return out; });
+  assert.equal(r.n, 19); assert.ok(Math.abs(r.area - 1) < 1e-9); assert.ok(r.off < 0.006, `distances off by ${r.off}`); assert.ok(r.back < 0.01); assert.equal(r.wrong, 0); assert.ok(r.far < 243, "never more than 242 m, 4 min on foot, from where you tapped");
+  const OSH = { lat: 43.8708, lon: -78.8848 }; await p.evaluate(at => { dest = { name: "Oshawa", ...at, t: Date.now() }; openMap(); }, OSH); for (const at of [OSH, { lat: YOU[0], lon: YOU[1] }]) { const [x, y] = await spot(p, at), v = p.viewportSize(); assert.ok(x > 30 && x < v.width - 30 && y > 100 && y < v.height - 100, `opens wide enough for both: ${x}, ${y}`); } await done(t);
+});
+
+test("destination: a wobbly tap is a tap; dragging moves the map and pinching zooms it about your fingers, and neither picks a place", async () => {
+  const t = await bound(), p = t.page, cdp = await p.context().newCDPSession(p), touch = (type, ...pts) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) }), look = () => p.evaluate(() => ({ x: chart.x, y: chart.y, s: chart.s, pick: chart.pick }));
+  await tapEl(p, "#toBtn"); await mapped(p); const a = await look();
+  await touch("touchStart", [200, 300]); for (let i = 1; i <= 8; i++) await touch("touchMove", [200 - i * 10, 300 + i * 5]); await p.waitForTimeout(120); await touch("touchEnd"); await p.waitForTimeout(100); await mapped(p);
+  const b = await look(); assert.equal(b.pick, null); assert.equal(b.s, a.s); assert.ok(Math.abs((b.x - a.x) * a.s - 80) < 3 && Math.abs((b.y - a.y) * a.s - 40) < 3, `the map stays under your finger: ${(b.x - a.x) * a.s}, ${(b.y - a.y) * a.s}`);
+  const under = (v, x, y) => [v.x + (x - 195) / v.s, v.y + (332 - y) / v.s]; // (390 × 664)
+  assert.deepEqual(p.viewportSize(), { width: 390, height: 664 }); await touch("touchStart", [150, 300]); await touch("touchStart", [150, 300], [250, 300]); for (let i = 1; i <= 10; i++) await touch("touchMove", [150 - i * 5, 300], [250 + i * 5, 300]); await touch("touchEnd"); await p.waitForTimeout(100); await mapped(p);
+  const c = await look(), [ux, uy] = under(b, 200, 300), [vx, vy] = under(c, 200, 300); assert.equal(c.pick, null, "not a tap"); assert.ok(Math.abs(c.s / b.s - 2) < 0.02, `fingers twice as far apart: ${c.s / b.s}`); assert.ok(Math.hypot(ux - vx, uy - vy) * c.s < 3, "what was between them still is");
+  await touch("touchStart", [180, 250]); await touch("touchMove", [186, 257]); await touch("touchEnd"); await p.waitForTimeout(100); await mapped(p); assert.ok((await look()).pick, "a clumsy tap counts");
+  for (const [k, end] of [[1e-9, 1 / 1900], [1e9, 1 / 4]]) { await p.evaluate(k => mapZoom(k, 100, 100), k); const at = await look(); assert.ok(Math.abs(at.s - end) < 1e-9); await p.evaluate(k => mapZoom(k, 100, 100), k); assert.deepEqual(await look(), at, "at the limit it stays put"); }
+  await p.evaluate(() => { chart.pick = null; mapFit(); mapZoom(0.1, 195, 332); }); await p.touchscreen.tap(195, 560); await p.waitForTimeout(500); await mapped(p); const d = await p.evaluate(() => { const [x, y] = cellXY(chart.pick); return { cell: CELL * chart.s, y: innerHeight / 2 - (y - chart.y) * chart.s, low: document.querySelector("#mapOnly").getBoundingClientRect().top }; });
+  assert.ok(d.cell >= 12, "from far out it goes in until you can see what's lit"); assert.ok(d.y + 2.5 * d.cell < d.low, "clear of the buttons"); await done(t);
+});
+
+test("destination: the map says what goes there from where you are, and the radar then agrees", async () => {
+  const t = await bound({ go: { ...OUT, ...CALLS }, now: SAT }), p = t.page, tell = at => p.evaluate(at => { const [x, y] = toFlat(at); chart.pick = cellAt(x, y); mapWords(); const e = document.querySelector("#mapSay"); return [e.textContent, e.className, document.querySelector("#mapOnly").className]; }, at);
+  await tapEl(p, "#toBtn"); await mapped(p); const TH = { lat: 43.704648, lon: -79.39889 };
+  
+  // bright: from your stop on, what runs by you. The 504, the 510 and Line 1 (880 m); not Line 2, 2.5 km off
+  const bright = () => p.evaluate(() => atlas.tracks.filter(k => k.on).map(k => k.color)); const one = await p.evaluate(() => LINES.find(l => l.line === "1").color); assert.deepEqual((await bright()).sort(), ["#e8392f", one].sort());
+  assert.deepEqual(await tell(kingAt(14)), ["504 goes there", "ok", ""]); assert.deepEqual(await tell(spadinaAt(6)), ["510 goes there", "ok", ""]); assert.deepEqual(await tell({ lat: 43.7065, lon: -79.5 }), ["Nothing goes straight there from near you", "warn", "dull"]); assert.deepEqual(await bright(), [], "so no line is bright");
+  assert.deepEqual(await tell(TH), ["Line 1 goes there", "ok", ""], "880 m to walk, but nothing nearer goes to Eglinton"); assert.deepEqual(await bright(), [one], "and it's the one that's bright");
+  const ride = await p.evaluate(at => waysTo(at).map(o => [o.name, o.off.ride.length > 5, shortStop(o.off.ride[0].title), shortStop(o.off.ride[o.off.ride.length - 1].title) === o.off.name]), kingAt(14)); assert.equal(ride.length, 1); assert.equal(ride[0][0], "504"); assert.deepEqual([ride[0][1], ride[0][3]], [true, true], "bright from your stop to where you get off");
+  assert.match((await tell({ lat: YOU[0] + 0.002, lon: YOU[1] }))[0], /^A [2-8] min walk from you$/); assert.deepEqual((await tell({ lat: 43.8708, lon: -78.8848 })).slice(0, 2), ["GO goes there from Union", "ok"]);
+  const near = await p.evaluate(ys => ys.map(([lat, lon]) => nameOf({ lat, lon })), [[43.6455, -79.3553], [43.60, -79.37], [43.5510, -79.5860], [44.3743, -79.6897]]); assert.deepEqual(near.slice(0, 2), ["Near King & Oak", "Out on the water"]); assert.match(near[2], /^Near /); assert.match(near[3], /^Near (Barrie|Allandale)/);
+  for (const at of [kingAt(14), spadinaAt(6), TH]) { const said = (await tell(at))[0]; await p.evaluate(() => closeMap()); await p.waitForFunction(() => last.to); await settled(p); const top = [...new Set(await p.evaluate(() => last.top.map(labelOf)))], hint = await p.$eval("#hint", e => e.textContent); if (at === TH) assert.deepEqual([top, hint], [[], "Line 1 goes there, but none is coming now"], "no train in this feed: the radar doesn't take back what the map said"); else assert.equal(`${top.join()} goes there`, said); await tapEl(p, "#toName"); await mapped(p); }
+  await done(t);
+});
+
+test("destination: the map works without its map file, and opens where you are even if you're found a moment later", async () => {
+  const t = await phone(browser); Object.assign(t, await replay(t.page, "king-spadina", { answer: city() })); await t.page.route("**/map.json", r => r.fulfill({ status: 500, body: "" })); await t.page.goto(`${site.url}?lat=${YOU[0]}&lon=${YOU[1]}&fixed`); await settled(t.page); const p = t.page;
+  await p.evaluate(() => { window.kept = last; last = null; openMap(); }); const at = await p.evaluate(() => [chart.x, chart.y, chart.blind]); assert.equal(at[2], true); await p.evaluate(() => { last = kept; redraw(); }); const you = await spot(p, { lat: YOU[0], lon: YOU[1] }); assert.ok(Math.abs(you[0] - p.viewportSize().width / 2) < 2, "round you now"); assert.notEqual(await p.evaluate(() => chart.x), at[0]);
+  await p.waitForFunction(() => laid.size > 1); await p.touchscreen.tap(...await spot(p, OAK)); await p.waitForTimeout(400); assert.equal((await words(p))[1], "504 goes there"); await tapEl(p, "#mapOnly"); await p.waitForFunction(() => last.to); await settled(p); assert.deepEqual(await seen(p), [4408, 4401, 4406]);
+  assert.deepEqual(t.errors, []); await t.ctx.close();
+});
+
+test("the map that ships has the water where it is, and the streets and towns people know", async () => {
+  const file = path.join(SITE, "map.json"), M = JSON.parse(fs.readFileSync(file, "utf8")), zipped = require("zlib").gzipSync(fs.readFileSync(file)).length; assert.ok(zipped < 170e3, `${zipped} bytes on the wire`);
+  for (const n of ["Queen", "King", "Dundas", "Bloor", "Yonge", "Spadina", "Bathurst", "Eglinton", "Gardiner", "401", "Avenue Road"]) assert.ok(M.roads.some(r => r[0] === n), n);
+  for (const n of ["Toronto", "Oshawa", "Hamilton", "Barrie", "Guelph", "Kingston", "Parkdale", "Riverdale", "Cabbagetown", "The Beaches"]) assert.ok(M.names.some(r => r[0] === n), n);
+  const inside = ([lat, lon], ring) => { let x = 0, y = 0, odd = false, was = null; const pts = []; for (let i = 0; i < ring.length; i += 2) { x += ring[i]; y += ring[i + 1]; pts.push([x / M.k, y / M.k]); } was = pts[pts.length - 1]; for (const q of pts) { if ((q[1] > lat) !== (was[1] > lat) && lon < (was[0] - q[0]) * (lat - q[1]) / (was[1] - q[1]) + q[0]) odd = !odd; was = q; } return odd; };
+  const wet = at => M.water.some(rings => rings.reduce((odd, r) => odd !== inside(at, r), false));
+  for (const [what, at, want] of [["Union", [43.6452, -79.3806], false], ["the harbour", [43.632, -79.378], true], ["Ward's Island", [43.6305, -79.3565], false], ["Hamilton Harbour", [43.29, -79.84], true], ["mid-lake", [43.45, -78.6], true], ["the American side", [43.40, -77.6], true], ["Rochester", [43.15, -77.61], false], ["Lake Simcoe", [44.43, -79.35], true], ["Barrie", [44.38, -79.70], false], ["Kitchener", [43.45, -80.49], false], ["Lake Erie", [42.4, -80.6], true], ["Georgian Bay", [45.0, -80.7], true]]) assert.equal(wet(at), want, what);
 });
 
 test("destination: a stop counts up to a 15 minute walk away, only past yours, and only if the ride saves you walking", async () => {
@@ -1850,41 +1919,24 @@ test("destination: at the end of a line, what's coming in to turn round counts, 
 
 test("destination: when nothing goes there it says why, and what's kept is forgotten after 3 hours", async () => {
   const says = async (to, me) => { const t = await bound({}, me, to), p = t.page; await p.waitForFunction(() => known.length > 80); await p.waitForTimeout(100); const r = [await seen(p), await hintOf(p), await p.$eval("#toName", e => e.textContent)]; await done(t); return r; };
-  const [a, b, c] = await Promise.all([says({ name: "Eglinton", lat: 43.704648, lon: -79.39889 }), says({ name: "Out there", lat: 43.6455, lon: -79.20 }), says({ name: "Round the corner", lat: YOU[0] + 0.0005, lon: YOU[1] + 0.001 })]);
-  assert.deepEqual(a.slice(0, 2), [[], "Nothing near you goes there without a transfer"]); assert.deepEqual(b.slice(0, 2), [[], "Nothing stops within a 15 min walk of there"]);
-  assert.deepEqual(c, [[], "Nothing gets you nearer: you're a short walk away", "→ Round the corner 2 min walk"]);
+  const far = { name: "Humber College", lat: 43.7299, lon: -79.6015 }, [a, b, c, d] = await Promise.all([says({ name: "Eglinton", lat: 43.704648, lon: -79.39889 }), says({ name: "Out there", lat: 43.6455, lon: -79.20 }), says({ name: "Round the corner", lat: YOU[0] + 0.0005, lon: YOU[1] + 0.001 }), says(far)]);
+  assert.deepEqual(a.slice(0, 2), [[], "Line 1 goes there, but none is coming now"]); assert.deepEqual(d.slice(0, 2), [[], "Nothing near you goes there without a transfer"]); assert.deepEqual(b.slice(0, 2), [[], "Nothing stops within a 15 min walk of there"]);
+  assert.deepEqual(c, [[], "Nothing gets you nearer: you're a short walk away", "Round the corner"]);
   const t = await bound({}, YOU, { ...OAK, t: Date.now() - 2.9 * 3600e3 }), p = t.page; assert.equal((await seen(p)).length, 3, "still set after a reload");
   await p.evaluate(() => { dest.t -= 0.2 * 3600e3; }); await tapEl(p, "#ping"); await p.waitForFunction(() => !last.to); await settled(p); assert.equal((await seen(p)).length, 5); assert.equal(await p.$eval("#to", e => e.hidden), true); await done(t);
 });
 
-test("destination: Search asks the government's address service for the typed words only, keeps what fits, and remembers the choice", async () => {
-  const R = (key, name, lat, lng, category = "", tag = [], province = "Ontario") => ({ key, name, lat, lng, category, tag, province });
-  const places = q => /offline/.test(q) ? null : /ago/i.test(q) ? [R("nominatim", "Art <b>Gallery</b> of Ontario, 317, Dundas Street West", 43.6536, -79.3928, "Tourism", ["tourism"]), R("locate", "Toronto Lake, Muskoka, Ontario (Lake)", 45.1, -79.75, "Lake", ["LOCATION"])]
-    : /oak/.test(q) ? [R("nominatim", "20, Oak Street, Gumtown", 43.6455, -79.3553, "Place", ["place"]), R("locate", "20 Oak Street, City Of Toronto, Ontario", 43.6457, -79.3553, "Street", ["INTERPOLATED_POSITION"]), R("locate", "Oak Street, City Of Toronto, Ontario", 43.65, -79.36, "Street", ["INTERPOLATED_CENTROID"]),
-      R("locate", "Lane North Oak & 20 Oak Street, City Of Toronto, Ontario", 43.65, -79.36, "Intersection", ["LOCATION"]), R("nominatim", "20, Oak Street, Winnipeg", 49.88, -97.1, "Place", ["place"], "Manitoba"), R("nominatim", "20, Oak Street, Thunder Bay", 48.4, -89.2, "Place", ["place"])] : [];
-  const t = await bound({ places }), p = t.page, find = async text => { await typeTo(p, text); await p.press("#q", "Enter"); await p.waitForFunction(() => !/Searching/.test(document.querySelector("#places").textContent)); return listed(p); };
-  assert.deepEqual(await find("20 oak"), ["20 Oak Street | Gumtown"], "the one address: no lanes, whole streets, other provinces or towns out of reach");
-  assert.deepEqual(t.searched, ["https://geolocator.api.geo.ca/?lang=en&keys=nominatim,locate&q=20%20oak%2C%20Toronto"], "one question, with nothing in it but what was typed");
-  assert.match(await p.$eval("#places p", e => e.textContent), /Natural Resources Canada · © OpenStreetMap contributors/);
-  assert.deepEqual(await find("AGO"), ["Art <b>Gallery</b> of Ontario | 317 Dundas Street West"], "a nickname only the search knows, and names are never taken as markup");
-  assert.deepEqual(await find("zzz"), []); assert.match(await p.$eval("#places", e => e.textContent), /Nothing found for “zzz”/); assert.deepEqual(t.searched.slice(-2).map(u => new URL(u).searchParams.get("q")), ["zzz, Toronto", "zzz"]);
-  assert.deepEqual(await p.evaluate(async () => { const k = known; known = []; const r = await lookUp("20 oak"); known = k; return r.map(p => p.sub); }), ["Gumtown", "Thunder Bay"], "with no stops loaded to judge by, all of Ontario");
-  assert.deepEqual(await find("offline"), []); assert.match(await p.$eval("#places", e => e.textContent), /didn't answer/);
-  await find("20 oak"); await tapEl(p, "#places button"); await p.waitForFunction(() => last.to); await settled(p); assert.deepEqual(await seen(p), [4408, 4401, 4406]); assert.match(await cardOf(p, 0), /Get off at King & Oak/);
-  await tapEl(p, "#toName"); assert.deepEqual(await listed(p), ["20 Oak Street | Gumtown"], "offered again next time"); assert.equal(await p.evaluate(() => document.activeElement.id), "q", "ready to type");
-  await tapEl(p, "#find [data-close]"); assert.equal(await p.$eval("#find", e => e.hidden), true); await done(t);
-});
-
-test("destination: on a small phone nothing covers the PING button, the line at the top stays in view, and the box can be typed in", async () => {
+test("destination: on a small phone nothing covers the PING button, the line at the top stays in view, and the map's buttons fit", async () => {
   for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 664 }]) {
     const t = await bound({ viewport }, YOU, { ...OAK, name: "The Very Long Name Of A Place To Go To, Toronto" }), p = t.page; await tapEl(p, '.blip[data-i="0"]'); await p.waitForTimeout(400);
     const r = await p.evaluate(() => { const b = s => document.querySelector(s).getBoundingClientRect(); return { ping: b("#ping"), to: b("#to"), x: b("#toClear"), info: b("#compassBtn").width ? b("#compassBtn") : b("#infoBtn"), sheet: b("#sheet"), dots: view.items.map(i => i.y + view.G.cy) }; });
     assert.ok(r.to.bottom <= r.ping.top, `the line ends ${r.to.bottom}, PING starts ${r.ping.top}`); assert.ok(r.ping.bottom <= r.sheet.top, `PING ends ${r.ping.bottom}, the card starts ${r.sheet.top}`);
-    assert.ok(r.to.right <= r.info.left && r.x.width >= 36 && r.x.right <= r.to.right + 1, "a long name is cut, not its ×"); assert.ok(r.dots.every(y => y > r.to.bottom), "no dot under the line");
+    assert.ok(r.to.right <= r.info.left && r.x.width >= 36 && r.x.right <= r.to.right + 1, `a long name is cut, not its Clear: ${JSON.stringify([r.to, r.x, r.info])}`); assert.ok(r.dots.every(y => y > r.to.bottom), "no dot under the line");
     await tapEl(p, "#sheet [data-close]"); await p.waitForTimeout(400); // with no card, dots due north, near and far, stay clear of the status line, a line lower than usual
     const top = await p.evaluate(() => [16, 40, 900, 5000].map(d => { last.top = [{ ...last.top[0], d, brg: 0, lat: last.pos.lat + d / 111130, lon: last.pos.lon }]; redraw(); return view.items[0].y + view.G.cy - 13 - document.querySelector("#status").getBoundingClientRect().bottom; }));
     assert.ok(top.every(y => y >= 0), `clear of the status line by ${top}`);
-    await tapEl(p, "#toName"); const f = await p.evaluate(() => { const c = getComputedStyle(document.querySelector("#q")); return [c.userSelect, parseFloat(c.fontSize) >= 16, document.querySelector("#sheet").hidden]; }); assert.deepEqual(f, ["text", true, true], "iOS neither blocks typing nor zooms in"); await done(t);
+    await tapEl(p, "#toName"); await mapped(p); const f = await p.evaluate(() => { const b = s => document.querySelector(s).getBoundingClientRect(), all = b("#mapAll"), only = b("#mapOnly"), x = b("#map .x"), n = b("#mapName"); return { w: innerWidth, h: innerHeight, all, only, x, n, cut: ["#mapAll", "#mapOnly"].map(s => { const e = document.querySelector(s); return e.scrollWidth - e.clientWidth; }) }; });
+    assert.ok(f.all.left >= 8 && f.all.right < f.only.left && f.only.right <= f.w - 8 && f.only.bottom <= f.h - 8 && f.only.height >= 44, JSON.stringify(f)); assert.deepEqual(f.cut, [0, 0]); assert.ok(f.n.right <= f.x.left && f.x.width >= 40 && f.x.right <= f.w); await done(t);
   }
 });
 
