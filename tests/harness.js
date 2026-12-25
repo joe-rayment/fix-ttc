@@ -70,13 +70,16 @@ const NO_GO = { made: "2026-12-21", got: "2026-12-21", dates: [], lines: [], sta
 // moment it was asked (on the page's animation clock). Defaults to on in the app; can be forced on to show a plain
 // web page never uses it.
 // fixes: what the phone's location watch reports, as [msAfterAsked, lat, lon, accuracyM, ageMs?] (omit = any ask counts as a prompt)
-async function phone(browser, { ios = false, native = false, taptic = native, device = "iPhone 13", reducedMotion = "no-preference", fixes = null, viewport = null, go = NO_GO, via = NO_GO, north = NO_GO, now = null } = {}) {
+async function phone(browser, { ios = false, native = false, taptic = native, device = "iPhone 13", reducedMotion = "no-preference", fixes = null, viewport = null, go = NO_GO, via = NO_GO, north = NO_GO, now = null, places = () => [] } = {}) {
   const ctx = await browser.newContext({ ...devices[device], reducedMotion, ...(viewport ? { viewport } : {}) });
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
   for (const [file, T] of [["go", go], ["via", via], ["northlander", north]])
     await page.route(`**/${file}-times.json`, route => T ? route.fulfill({ json: T }) : route.fulfill({ status: 503, body: "" }));
+  const searched = []; // what the page asked the address search, in order; places(text) answers (null: it's down)
+  await page.route("https://geolocator.api.geo.ca/**", route => { const u = new URL(route.request().url()), said = places(u.searchParams.get("q")); searched.push(u.href);
+    return route.fulfill(said ? { json: said, headers: { "access-control-allow-origin": "*" } } : { status: 503, body: "", headers: { "access-control-allow-origin": "*" } }); });
   if (now) await page.clock.setFixedTime(new Date(now));
   await page.addInitScript(({ ios, native, taptic, fixes }) => {
     window.__t = { geo: 0, perm: 0, haptics: [] };
@@ -99,7 +102,7 @@ async function phone(browser, { ios = false, native = false, taptic = native, de
       dispatchEvent(e);
     };
   }, { ios, native, taptic, fixes });
-  return { ctx, page, errors };
+  return { ctx, page, errors, searched };
 }
 
 const ready = page => page.waitForFunction(() => document.querySelectorAll(".blip[data-i]").length > 0, null, { timeout: 15000 });
