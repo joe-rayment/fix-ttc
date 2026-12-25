@@ -50,7 +50,7 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 
 #top{position:absolute;left:0;right:0;top:calc(var(--st) + 10px);padding:0 14px;display:flex;align-items:flex-start;gap:10px;pointer-events:none}
 #status{font-size:13px;color:var(--muted);text-shadow:0 1px 6px #000}
-#status .warn{color:var(--warn)}
+#status .warn,#hint .warn{color:var(--warn)}
 #say{flex:1;min-width:0;align-self:center}
 #to{display:flex;max-width:max-content;margin:0 0 6px;border:1px solid var(--sonar-dim);border-radius:999px;background:#0c1b16e6;pointer-events:auto}
 #to[hidden]{display:none}
@@ -106,6 +106,7 @@ body{position:fixed;inset:0;background:radial-gradient(circle at 50% 50%,#0f2a20
 #compassBtn path{fill:var(--muted)}
 .headup #compassBtn{border-color:var(--sonar-dim)}
 .headup #compassBtn .n{fill:var(--sc)}
+#compassBtn.unsure{border-color:var(--warn)}#compassBtn.unsure .n{fill:var(--warn)}
 #compassBtn.wait{animation:cwait 1.2s ease-in-out infinite alternate}
 @keyframes cwait{from{box-shadow:0 0 0 0 #38e39a00}to{box-shadow:0 0 0 5px #38e39a55}}
 .fov{opacity:0;transition:opacity .4s;pointer-events:none}
@@ -476,7 +477,7 @@ function onFix(lat, lon, acc, t) {
   if (!isFinite(lat) || !isFinite(lon)) return;
   const now = Date.now(); t = t > 0 && Math.abs(now - t) < 3600e3 ? Math.min(now, t) : now;
   acc = acc > 0 ? acc : 0; fixDenied = false;
-  if (now - t < 10000) moved({ lat, lon, acc, t });
+  if (now - t < 10000) { moved({ lat, lon, acc, t }); checkCompass(); }
   // Fixes wobble. A rougher reading of the spot we already hold a sharper, fresh one for is not an improvement.
   if (fix && !fix.old && !fix.aged && now - fix.t < 4000 && acc > fix.acc * 1.5 + 3 && meters(fix, { lat, lon }) < acc) fix.seen = now;
   else fix = { lat, lon, acc, t, seen: now, aged: now - t > 10000, old: false };
@@ -537,7 +538,7 @@ function refine() {
 }
 window.railNative = {
   position(lat, lon, acc, t) { onFix(lat, lon, acc, t); },
-  heading(h) { setHeading(h); },
+  heading(h, acc, swing, jolts = 0) { shake = jolts; setHeading(h, acc, swing); }, // (apps installed before December 26, 2026 send only the first)
   denied() { fixDenied = true; wakeFix(); },
   foreground() { watchSince = Date.now(); if (fix) fix.old = true; if (Date.now() - lastPing > 20000) ping(); },
 };
@@ -580,7 +581,7 @@ function showWhere() {
     more = ` Your phone now says ±${fmtAcc(fix.acc)}, ${fmtAcc(meters(p, fix))} from there: ping to update.`;
   if (p.acc >= ROUGH_ACC) more += ` ${PRECISE}`;
   el.innerHTML = `Radar centred on <b>${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}</b>${p.acc ? ` ±${fmtAcc(p.acc)}` : ""}, from ${src}.
-    <a href="https://maps.apple.com/?ll=${p.lat.toFixed(6)},${p.lon.toFixed(6)}&q=Where%20GPS%20puts%20you" target="_blank" rel="noopener">Check it in Maps ↗</a>${more}`;
+    <a href="https://maps.apple.com/?ll=${p.lat.toFixed(6)},${p.lon.toFixed(6)}&q=Where%20GPS%20puts%20you" target="_blank" rel="noopener">Check it in Maps ↗</a>${more} ${compassSays()}`;
 }
 
 // ---- where you're going -----------------------------------------------------
@@ -1776,47 +1777,119 @@ function setHint() {
       : known.length && nearestIdx(known, last.to).m > WALK_M ? `Nothing stops within a ${WALK_MIN} min walk of there` : last.stns.length ? "No streetcar or subway goes straight there" : "Nothing near you goes there without a transfer")
     : !last.top.length ? (last.meta.scDown || last.meta.trDown ? "Nothing found nearby" : last.stns.length ? `No streetcar or subway within ${TTC_M / 1000} km` : "No train within about an hour's drive")
     : compassWaiting() ? "Tap anywhere to turn on the compass"
+    : compassUnsure() ? `<span class="warn">Compass unsure: wave your phone in a figure 8</span>`
     : last.top.some(v => v.turn) ? LEGEND + LEGEND_TURN // no room for the tip on one line
     : LEGEND + (disk.get("tapped") ? "" : "· tap a dot for details"));
 }
 
 // ---- compass: turn the radar so up is the way you're facing ----------------
 // iOS reports magnetic heading (WebKit uses CLHeading.magneticHeading); Toronto's declination is ~10° west.
+// A compass is easily fooled (a magnet in the case, a streetcar, rails), so it isn't taken at its word:
+// 1. iOS says how sure it is of each reading. While it's not, north is up, and the hint says what to do about it.
+// 2. When you walk straight, GPS knows which way you're really going. If the compass has it wrong, that way is used instead, and kept
+//    through your turns by the phone's gyro, which magnets don't touch. The gyro drifts, so only for a few minutes.
 const DECL = -10.1;
+const UNSURE_DEG = 40, SURE_DEG = 30, SURE_MS = 1500; // ± beyond which a reading is no use for telling left from right, and when it is again; for this long
+const WRONG_DEG = 55, RIGHT_DEG = 30; // off by this much from the way you walk, it's wrong (nearer, it may be how you hold the phone); by no more than this, right
+const WALKS_S = [20, 30, 45], WALK_ACC = 3, SAME_MS = 10e3; // a walk of so many seconds counts if it's this many times longer than GPS is unsure of; and only once they've agreed this long
+const STEP_SHAKE = 0.6;          // jolted more than this, you're on foot (GPS can wander off while you stand still)
+const WAY_MS = 5 * 60e3, GAP_MS = 2000; // how long the way you walked is good for; the gyro starts over after a break
 const ORIENT = typeof DeviceOrientationEvent !== "undefined";
 const NEEDS_PERM = !NATIVE && ORIENT && typeof DeviceOrientationEvent.requestPermission === "function"; // iOS Safari
 let headUp = !!(disk.get("headup") ?? true); // you want the radar to turn with the phone
-let heading = null;                // true heading of the top of the screen, from the latest reading
+let heading = null;                // true heading of the top of the screen, as best known
+let compassH = null, sureTo = null; // the compass's latest say on that, and ± how many degrees (null: it doesn't say)
+let unsure = false, settleT = 0;   // the compass can't be trusted now; since when it has said otherwise
+let swung = null, swungT = 0;      // clockwise turn by the gyro, from wherever it started
+let shake = 0, shakeT = 0;         // how much the phone is jolted, m/s² over the last second or so: about 0.2 in your hand as you stand or ride, over 1 with every step
+let way = null;                    // the way you walked: { base (heading = base + swung), off (the compass was off by), t }
+let swings = [];                   // the last 50 s of { t, swung, compassH, afoot }
+let hunch = null;                  // the same as way, before it's certain: { base, t0, t }
 let dispH = 0;                     // heading the radar is drawn at; eases toward the reading
 let permAsked = false, compassDenied = false, noSensor = false, frame = 0;
 const norm = a => (a % 360 + 360) % 360;
-const headingMode = () => headUp && heading != null;
+const turn180 = d => (d % 360 + 540) % 360 - 180; // −180…180
+const headingMode = () => headUp && heading != null && (!unsure || !!way);
+const compassUnsure = () => headUp && unsure && !way;
 const compassWaiting = () => headUp && heading == null && NEEDS_PERM && !permAsked;
 
 function onOrient(e) {
-  let h;
-  if (typeof e.webkitCompassHeading === "number" && e.webkitCompassHeading >= 0) h = e.webkitCompassHeading; // iOS
-  else if (e.absolute && e.alpha != null) h = 360 - e.alpha; // Android (deviceorientationabsolute)
-  else return;
   const scr = typeof window.orientation === "number" ? window.orientation : (screen.orientation && screen.orientation.angle) || 0;
-  setHeading(h + DECL + scr);
+  let h = null, acc = null, swing = null;
+  if (typeof e.webkitCompassHeading === "number") { // iOS (0 ±−1: no reading, not north)
+    h = e.webkitCompassHeading; acc = typeof e.webkitCompassAccuracy === "number" ? e.webkitCompassAccuracy : null; if (h < 0) acc = -1;
+    if (e.alpha != null) swing = scr - e.alpha;
+  } else if (e.alpha == null) return;
+  else if (e.absolute) h = 360 - e.alpha; // Android (deviceorientationabsolute)
+  else swing = scr - e.alpha;             // Android (deviceorientation: without the compass)
+  setHeading(h == null ? null : h + DECL + scr, acc, swing);
 }
-function setHeading(h) { // true heading of the top of the screen (the iPhone app sends this directly)
-  if (!isFinite(h)) return;
-  const first = heading == null;
-  heading = norm(h);
-  if (first) { updateCompassUI(); if (headUp) redraw(); else setHint(); }
+// h: true heading of the top of the screen by the compass; acc: ± how many degrees, under 0 for no reading; swing: clockwise turn by the gyro.
+// Null for what isn't known. (The iPhone app sends this directly.)
+function setHeading(h, acc = null, swing = null, t = Date.now()) {
+  const was = [heading != null, headingMode(), compassUnsure()].join();
+  if (swing != null && isFinite(swing)) {
+    if (t - swungT > GAP_MS) swingAnew();
+    swung = norm(swing); swungT = t;
+  }
+  if (h != null && isFinite(h)) {
+    if (!(acc < 0)) { compassH = norm(h); sureTo = acc; }
+    const other = acc != null && (acc < 0 || acc > (unsure ? SURE_DEG : UNSURE_DEG)) !== unsure;
+    if (!other) settleT = 0; else if (!settleT) settleT = t; else if (t - settleT > SURE_MS) {
+      unsure = !unsure; settleT = 0; hunch = null; for (const o of swings) o.compassH = null; // (what it said before is no longer held against it)
+      if (!unsure && way && !way.wrong) way = null; showWhere();
+    }
+  }
+  if (way && t - way.t > WAY_MS) { way = null; showWhere(); }
+  if (swing != null && !(swings.length && t - swings[swings.length - 1].t < 100)) { swings.push({ t, swung, compassH, afoot: shake > STEP_SHAKE }); while (swings[0].t < t - 50e3) swings.shift(); }
+  const now = way ? norm(way.base + swung) : compassH; if (now != null) heading = now;
+  if ([heading != null, headingMode(), compassUnsure()].join() !== was) { updateCompassUI(); if (headUp && last) redraw(); else setHint(); }
   kick();
+}
+function swingAnew() { way = hunch = null; swings = []; swungT = 0; } // the gyro counts from wherever it's started
+function middle(list) { // of angles: the average, and how far they spread round it
+  let x = 0, y = 0; for (const a of list) { x += Math.cos(a * rad); y += Math.sin(a * rad); }
+  return { deg: norm(Math.atan2(y, x) / rad), spread: Math.sqrt(-2 * Math.log(Math.min(1, Math.hypot(x, y) / list.length))) / rad };
+}
+function strides(trace) { // the way you're walking, if it's been straight at a walking pace: { deg, from, to }
+  const z = trace[trace.length - 1]; if (!z) return null;
+  for (const s of WALKS_S) {
+    const a = trace[0].t <= z.t - s * 1000 && whereAt(trace, z.t - s * 1000), m = a && whereAt(trace, z.t - s * 500); if (!m) continue;
+    const d = meters(a, z), u = meters(a, m), w = meters(m, z);
+    if (d >= WALK_ACC * Math.max(5, ...trace.filter(f => f.t >= z.t - s * 1000).map(f => f.acc)) && d / s > 0.7 && d / s < 3 && Math.min(u, w) > d / 4 && Math.abs(turn180(bearing(a, m) - bearing(m, z))) < 30) return { deg: bearing(a, z), from: z.t - s * 1000, to: z.t };
+  }
+  return null;
+}
+function checkCompass() { // against the way you're walking, at every fix. It takes you to be holding the phone the way you're going
+  if (ride || Date.now() < lookUntil) return; // (not on a streetcar, crawling: you may be sitting sideways)
+  const go = strides(trace), held = go ? swings.filter(o => o.t >= go.from && o.t <= go.to) : [];
+  if (held.length < 20 || held[held.length - 1].t - held[0].t < (go.to - go.from) * 0.7 || held.filter(o => o.afoot).length < held.length * 0.8) return;
+  const turn = middle(held.map(o => o.swung)); if (turn.spread > 15) return; // turned in your hand: no telling
+  const said = held.map(o => o.compassH).filter(h => h != null); if (!unsure && said.length < held.length / 2) return;
+  const off = said.length ? turn180(middle(said).deg - go.deg) : 0;
+  const wrong = !unsure && (Math.abs(off) >= WRONG_DEG || (!!way && way.wrong && Math.abs(off) > RIGHT_DEG));
+  if (!wrong && !unsure) { hunch = null; if (way) { way = null; showWhere(); } return; }
+  const base = norm(go.deg - turn.deg), now = Date.now();
+  if (!hunch || now - hunch.t > SAME_MS || Math.abs(turn180(base - hunch.base)) > RIGHT_DEG) hunch = { base, t0: now }; // (they don't agree: start over)
+  hunch.t = now; if (!way && now - hunch.t0 < SAME_MS) return;
+  way = { base: way ? norm(way.base + turn180(base - way.base) * 0.3) : base, off, wrong, t: now }; showWhere(); setHeading(null, null, swung, now);
+}
+const compassSays = () => compassH == null && !unsure ? "" : way ? `Compass ${way.wrong ? `${Math.round(Math.abs(way.off))}° off` : "unsure"}: going by the way you walked.`
+  : unsure ? "Compass unsure: wave your phone in a figure 8, away from magnets and steel." : sureTo != null ? `Compass sure to ±${Math.round(sureTo)}°.` : "";
+function onMotion(e) {
+  const a = e.acceleration, now = Date.now(); if (!a || a.x == null) return; // (without gravity)
+  const k = Math.min(1, (now - shakeT) / 1000); shakeT = now; shake = Math.sqrt(shake ** 2 * (1 - k) + (a.x ** 2 + a.y ** 2 + a.z ** 2) * k);
 }
 function listen() { // (re)attach: WebKit only starts delivering to listeners added once access is granted
   for (const t of ["deviceorientationabsolute", "deviceorientation"]) { removeEventListener(t, onOrient); addEventListener(t, onOrient); }
+  removeEventListener("devicemotion", onMotion); addEventListener("devicemotion", onMotion); // (iOS allows both at once)
 }
 function startCompass() { // iOS: must run inside a tap
   if (!NEEDS_PERM) return listen();
   if (permAsked || heading != null) return;
   permAsked = true; setHint();
   DeviceOrientationEvent.requestPermission().then(r => {
-    if (r === "granted") { listen(); setTimeout(() => { if (heading == null) { noSensor = true; updateCompassUI(); } }, 4000); }
+    if (r === "granted") { listen(); setTimeout(() => { if (heading == null && !(unsure && /iPhone/.test(navigator.userAgent))) { noSensor = true; unsure = false; updateCompassUI(); setHint(); } }, 4000); } // (every iPhone has a compass; not every iPad)
     else { compassDenied = true; updateCompassUI(); }
   }).catch(() => { permAsked = false; setHint(); });
 }
@@ -1831,9 +1904,9 @@ function tick() { // ease toward the reading: smooths compass jitter and animate
 function updateCompassUI() {
   const b = $("#compassBtn");
   b.classList.toggle("show", heading != null || (NEEDS_PERM && !noSensor));
-  b.classList.toggle("wait", compassWaiting());
+  b.classList.toggle("wait", compassWaiting()); b.classList.toggle("unsure", compassUnsure());
   document.body.classList.toggle("headup", headingMode());
-  b.setAttribute("aria-label", headingMode() ? "Radar turns with your phone. Tap for north up." : "North up. Tap to turn the radar with your phone.");
+  b.setAttribute("aria-label", compassUnsure() ? "Compass unsure, so north is up for now. Tap to keep north up." : headingMode() ? "Radar turns with your phone. Tap for north up." : "North up. Tap to turn the radar with your phone.");
 }
 
 // ---- ping -----------------------------------------------------------------
@@ -2482,7 +2555,7 @@ $("#infoBtn").addEventListener("click", () => {
 document.addEventListener("click", () => { if (compassWaiting()) { startCompass(); updateCompassUI(); } }, true);
 $("#compassBtn").addEventListener("click", e => {
   e.stopPropagation();
-  headUp = !headingMode();
+  headUp = !headingMode() && !compassUnsure();
   disk.set("headup", headUp); feel({ selection: true });
   if (headUp) {
     startCompass();
@@ -2492,7 +2565,7 @@ $("#compassBtn").addEventListener("click", e => {
 });
 addEventListener("resize", () => { fitScreen(); render(false); mapDraw(); });
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState !== "visible") { noTaps(); clearTimeout(lookT); lookT = 0; return watchStop(); } // no GPS, no taps, while you're not looking
+  if (document.visibilityState !== "visible") { swingAnew(); noTaps(); clearTimeout(lookT); lookT = 0; return watchStop(); } // no GPS, no taps, while you're not looking
   if (ride && !looking) look();
   if (Date.now() - lastPing > 30000) ping(); else if (pinged) watchStart();
 });

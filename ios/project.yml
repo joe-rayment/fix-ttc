@@ -29,6 +29,7 @@ targets:
         CFBundleDisplayName: Streetcar? # the Home Screen label; longer names get cut off
         ITSAppUsesNonExemptEncryption: false
         NSLocationWhenInUseUsageDescription: "Where's my friggin' streetcar uses your location to find the streetcars and trains nearest you, and the compass to point the radar the way you're facing."
+        NSMotionUsageDescription: "Keeps the radar pointed the right way when a magnet or a streetcar throws the compass off."
         UILaunchScreen:
           UIColorName: LaunchBackground
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]

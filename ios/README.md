@@ -13,6 +13,15 @@ and no heading. TTC's GTFS-realtime feed (`bustime.ttc.ca`) still has their bear
 page read it. The app fetches it for the page (`TTCFeed` in `StreetcarApp.swift`; only that feed). New bridge:
 **reinstall once** to get it.
 
+## When the compass is wrong
+A magnet in the case, a streetcar or rails can throw it off. The page deals with that (see "When the compass is wrong" in
+the main README), but needs what only the app can give it here: how sure iOS is of each reading, the gyro, and whether
+you're on foot. The app also lets iOS show its own "tilt the screen" calibration when a reading is worse than ±30°.
+New bridge: **reinstall once** to get it. Until then the app works as before.
+
+Still wrong? Take off a magnetic case, and check that Settings → Privacy & Security → Location Services → System Services →
+**Compass Calibration** is on.
+
 ## Haptics
 Safari gives a web page no way to the Taptic Engine; the app does. After a ping, each marker taps as the radar
 line reaches it, so you can read the radar without looking:

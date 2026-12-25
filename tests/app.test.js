@@ -1091,6 +1091,54 @@ test("iOS Safari: first tap asks for the compass, then the radar turns with the 
   await done(t);
 });
 
+const aim = p => p.evaluate(() => ({ h: Math.round(dispH), up: document.body.classList.contains("headup"), hint: document.querySelector("#hint").textContent, warn: !!document.querySelector("#hint .warn"), where: document.querySelector("#where").textContent }));
+const hold = async (p, ms, ...a) => { await p.evaluate(([ms, a]) => new Promise(ok => { const t0 = Date.now(), k = setInterval(() => { __compass(...a); if (Date.now() - t0 > ms) { clearInterval(k); ok(); } }, 50); }), [ms, a]); await p.waitForTimeout(500); }; // the phone held so, for a while
+test("compass: no reading isn't north, an unsure one puts north up and says what to do, and it turns with you again once it's sure", async () => {
+  const t = await open("king-spadina", { ios: true }), p = t.page; await tapEl(p, "#ping"); await settled(p);
+  await hold(p, 300, 0, -1); assert.equal(await p.evaluate(() => heading), null, "0 ±−1 is no reading");
+  await hold(p, 300, 100, 12); let a = await aim(p); assert.deepEqual([a.up, a.h, a.warn], [true, 90, false]); await p.evaluate(() => showWhere()); assert.match((await aim(p)).where, /Compass sure to ±12°/);
+  await hold(p, 500, 250, 80); assert.equal((await aim(p)).up, true, "half a second of that is nothing"); await hold(p, 300, 100, 12);
+  await hold(p, 1900, 250, 80); a = await aim(p); assert.deepEqual([a.up, a.h, a.warn, a.hint], [false, 0, true, "Compass unsure: wave your phone in a figure 8"]); assert.match(a.where, /Compass unsure: wave/); assert.equal(await p.$eval("#compassBtn", e => e.classList.contains("unsure")), true); assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector("#hint .warn")).color === getComputedStyle(document.querySelector("#compassBtn .n")).fill), true, "both amber");
+  await hold(p, 1900, 100, 35); assert.equal((await aim(p)).up, false, "not yet"); await hold(p, 1900, 100, 20); a = await aim(p); assert.deepEqual([a.up, a.h, a.warn], [true, 90, false]);
+  await hold(p, 1900, 0, -1); a = await aim(p); assert.deepEqual([a.up, a.warn], [false, true]); await tapEl(p, "#compassBtn"); a = await aim(p); assert.deepEqual([a.up, a.warn], [false, false], "a tap keeps north up, and that's the end of it");
+  await hold(p, 1900, 100, 10); assert.equal((await aim(p)).up, false); await tapEl(p, "#compassBtn"); await p.waitForTimeout(500); assert.equal((await aim(p)).h, 90); await done(t);
+});
+
+// A walk, all at once on a clock of its own: legs of [the way you go, s], the compass off by some or stuck, GPS ±acc m, jolted m/s²
+const walks = (p, o) => p.evaluate(o => {
+  const { legs, off = 0, stuck = null, acc = 5, shake: jolt = 1.5, sure = 15, sway = 0, speed = 1.4, twist = 0, api = "swing" } = o, real = Date.now, w = window.__walk ||= { t: real() - 400e3, lat: 43.6455, lon: -79.3953 }; Date.now = () => w.t;
+  try { for (const [deg, secs] of legs) for (let i = 0; i < secs * 10; i++) { w.t += 100; const top = deg + twist + sway * Math.sin(i / 7); w.lat += speed / 10 * Math.cos(deg * rad) / 111130; w.lon += speed / 10 * Math.sin(deg * rad) / 80420;
+    const h = stuck ?? top + off; if (api === "old") railNative.heading(h); else railNative.heading(h, sure, 33 + top, jolt); if (i % 10 === 0) { moved({ lat: w.lat, lon: w.lon, acc, t: w.t }); checkCompass(); } w.top = top; } showWhere(); } finally { Date.now = real; }
+  return { err: Math.round(Math.abs(turn180(heading - w.top))), way: !!way, says: document.querySelector("#where").textContent.match(/Compass.*/)?.[0], up: headingMode() };
+}, o);
+const strolls = async () => { const t = await open("king-spadina", { native: true, ios: true }); await t.page.evaluate(() => { look = () => {}; trace = []; }); return t; }; // (the walk is in the recent past)
+test("compass: when it's wrong, the way you walk puts it right, and the gyro keeps it so as you turn", async () => {
+  const t = await strolls(), p = t.page; let r = await walks(p, { legs: [[70, 25]], off: 90 }); assert.deepEqual([r.err, r.way], [90, false], "not on a hunch");
+  r = await walks(p, { legs: [[70, 20]], off: 90 }); assert.ok(r.way && r.err <= 3, JSON.stringify(r)); assert.equal(r.says, "Compass 90° off: going by the way you walked.");
+  r = await walks(p, { legs: [[160, 8], [250, 8]], stuck: 160 }); assert.ok(r.way && r.err <= 3, `round two corners with the compass stuck: ${JSON.stringify(r)}`);
+  r = await walks(p, { legs: [[250, 50]] }); assert.deepEqual([r.err, r.way], [0, false], "right again, so it's used again"); assert.equal(r.says, "Compass sure to ±15°.");
+  r = await walks(p, { legs: [[250, 50]], off: -100, sure: 70 }); assert.ok(r.way && r.err <= 3 && r.up, "unsure, but the radar still turns with you"); assert.equal(r.says, "Compass unsure: going by the way you walked.");
+  r = await walks(p, { legs: [[250, 3]], sure: 10 }); assert.deepEqual([r.way, r.err], [false, 0], "sure again"); r = await walks(p, { legs: [[250, 11]], sure: 10, acc: 10 }); assert.deepEqual([r.way, r.err], [false, 0], "what it said while unsure isn't held against it");
+  await walks(p, { legs: [[250, 50]], off: 120 }); r = await walks(p, { legs: [[250, 280]], off: 120, speed: 0 }); assert.equal(r.way, true); r = await walks(p, { legs: [[250, 60]], off: 120, speed: 0 }); assert.deepEqual([r.way, r.err], [false, 120], "the gyro drifts: 5 minutes at most");
+  await walks(p, { legs: [[250, 50]], off: 120 }); assert.equal(await p.evaluate(() => { __walk.t += 5000; const real = Date.now; Date.now = () => __walk.t; railNative.heading(10, 15, 200, 1); Date.now = real; return !!way; }), false, "after a break the gyro has started over"); await done(t);
+});
+
+test("compass: a right one is never overruled by GPS wandering, a phone turned in your hand, or a streetcar at walking pace", async () => {
+  for (const [why, o] of Object.entries({ "it's right": {}, "held 40° off": { twist: 40 }, "standing still while GPS drifts off": { off: 90, shake: 0.25 }, "GPS too rough for so short a walk": { off: 90, acc: 40 }, "swinging about": { off: 90, sway: 60 }, "at a run or on wheels": { off: 90, speed: 3.4 }, "the app from before this": { off: 90, api: "old" } })) {
+    const t = await strolls(), r = await walks(t.page, { legs: [[70, 80]], ...o }); assert.equal(r.way, false, why); assert.equal(r.up, true); await done(t); }
+  const c = await strolls(); assert.equal((await walks(c.page, { legs: [[70, 80]], off: 90 })).way, true, "(each of those is all that held it back)"); await done(c);
+  const t = await strolls(), p = t.page; await p.evaluate(() => { lookUntil = Date.now() + 1e9; }); assert.equal((await walks(p, { legs: [[70, 80]], off: 90 })).way, false, "just been on something"); await done(t);
+});
+
+test("compass: iOS Safari's own events carry all of it: how sure, the gyro, the steps", async () => {
+  const t = await open("king-spadina", { ios: true }), p = t.page; await tapEl(p, "#ping"); await settled(p); const r = await p.evaluate(() => {
+    const jolt = v => { const e = new Event("devicemotion"); Object.defineProperty(e, "acceleration", { value: { x: v, y: 0, z: 0 } }); dispatchEvent(e); }, real = Date.now; let T = real(); Date.now = () => T; const out = [];
+    try { for (const v of [0.1, 2]) { for (let i = 0; i < 60; i++) { T += 100; jolt(i % 2 ? v : -v); __compass(100, 15, 350 - i / 10); } out.push([+shake.toFixed(1), Math.round(norm(swung)), swings[swings.length - 1].afoot]); }
+      const e = new Event("deviceorientation"); Object.defineProperty(e, "alpha", { value: 20 }); T += 100; dispatchEvent(e); out.push([Math.round(swung), Math.round(heading)]); // Android: the gyro alone
+      const a = new Event("deviceorientationabsolute"); Object.defineProperty(a, "alpha", { value: 260 }); Object.defineProperty(a, "absolute", { value: true }); T += 100; dispatchEvent(a); out.push([Math.round(swung), Math.round(heading), unsure]); } finally { Date.now = real; } return out; });
+  assert.deepEqual(r, [[0.1, 16, false], [2, 16, true], [340, 90], [340, 90, false]]); await done(t);
+});
+
 test("iPhone app: location and compass come from the app, no prompts", async () => {
   const t = await open("king-spadina", { native: true, ios: true });
   const p = t.page;

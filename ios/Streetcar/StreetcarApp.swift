@@ -7,6 +7,7 @@
 // in Safari cannot do.
 
 import CoreLocation
+import CoreMotion
 import SwiftUI
 import WebKit
 
@@ -39,10 +40,15 @@ struct SonarView: UIViewRepresentable {
 final class Shell: NSObject, CLLocationManagerDelegate, WKNavigationDelegate, WKUIDelegate {
     let web: WKWebView
     private let location = CLLocationManager()
+    private let motion = CMMotionManager()
     private var pageReady = false, loadFailed = false, active = false
     private var loadedAt = Date.distantPast
     private var lastFix: CLLocation?
     private var lastHeading: Double?
+    private var headingError = -1.0 // ± degrees; under 0: no reading to go by
+    private var swing: Double? // how far the phone has turned clockwise by its gyro, which magnets don't touch
+    private var shake = 0.0 // how much it's jolted, m/s² over the last second or so: tells the page you're on foot
+    private var swingSent = (value: 0.0, at: Date.distantPast)
 
     override init() {
         let config = WKWebViewConfiguration()
@@ -88,6 +94,8 @@ final class Shell: NSObject, CLLocationManagerDelegate, WKNavigationDelegate, WK
         } else {
             location.stopUpdatingLocation()
             location.stopUpdatingHeading()
+            motion.stopDeviceMotionUpdates()
+            swing = nil // it starts over
         }
     }
 
@@ -100,6 +108,16 @@ final class Shell: NSObject, CLLocationManagerDelegate, WKNavigationDelegate, WK
         guard active, authorized else { return }
         location.startUpdatingLocation()
         if CLLocationManager.headingAvailable() { location.startUpdatingHeading() }
+        guard motion.isDeviceMotionAvailable, !motion.isDeviceMotionActive else { return }
+        motion.deviceMotionUpdateInterval = 0.1
+        motion.startDeviceMotionUpdates(using: .xArbitraryZVertical, to: .main) { [weak self] m, _ in
+            guard let m else { return }
+            let a = m.attitude, u = m.userAcceleration
+            // clockwise, the same however the phone is tilted (WebKit's alpha, the other way round)
+            let turn = -(a.yaw + (cos(a.roll) < 0 ? .pi : 0)) * 180 / .pi
+            let jolt = (u.x * u.x + u.y * u.y + u.z * u.z) * 9.81 * 9.81
+            MainActor.assumeIsolated { self?.turned(turn, jolt) }
+        }
     }
 
     private func js(_ call: String) {
@@ -113,9 +131,18 @@ final class Shell: NSObject, CLLocationManagerDelegate, WKNavigationDelegate, WK
         js("railNative.position(\(c.latitude), \(c.longitude), \(acc), \(t))")
     }
 
+    private func turned(_ to: Double, _ jolt: Double) {
+        swing = to
+        shake = (shake * shake * 0.9 + jolt * 0.1).squareRoot()
+        // when it has turned, and once a second regardless: the page takes a longer silence for a fresh start
+        if abs(to - swingSent.value) >= 0.5 || Date().timeIntervalSince(swingSent.at) > 1 { sendHeading() }
+    }
+
     private func sendHeading() {
-        guard let h = lastHeading else { return }
-        js("railNative.heading(\(h))")
+        guard lastHeading != nil || swing != nil else { return }
+        if let swing { swingSent = (swing, Date()) }
+        let say = { (v: Double?) in v.map { "\($0)" } ?? "null" }
+        js("railNative.heading(\(say(lastHeading)), \(say(lastHeading == nil ? nil : headingError)), \(say(swing)), \(shake))")
     }
 
     // MARK: Core Location (callbacks arrive on the main thread: the manager was created there)
@@ -138,7 +165,13 @@ final class Shell: NSObject, CLLocationManagerDelegate, WKNavigationDelegate, WK
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
         // true north when iOS has a location fix; otherwise magnetic, corrected for Toronto (~10° W)
         let h = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading - 10.1
-        MainActor.assumeIsolated { lastHeading = h; sendHeading() }
+        let error = newHeading.headingAccuracy
+        MainActor.assumeIsolated { lastHeading = h; headingError = error; sendHeading() }
+    }
+
+    // iOS asks this when the magnetic field around the phone changes: show its "tilt to calibrate" screen if the compass needs it
+    nonisolated func locationManagerShouldDisplayHeadingCalibration(_ manager: CLLocationManager) -> Bool {
+        MainActor.assumeIsolated { headingError < 0 || headingError > 30 }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}

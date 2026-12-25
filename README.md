@@ -4,6 +4,11 @@ Full-screen sonar for iPhone. You are the centre; tap it to ping. The **5 neares
 
 The radar turns with your phone: up is the way you're facing, so the dots line up with the real streetcars. iOS asks for **Motion & Orientation** access on your first tap (Safari remembers it until it's quit). Tap the compass button for north-up. Heading is corrected for Toronto's ~10° W magnetic declination.
 
+**When the compass is wrong** (a magnet in the case, a streetcar, rails), the radar doesn't take it at its word:
+- **iOS says it's unsure** (beyond ±40°, or no reading, for 1.5 s): north goes up, and the hint asks for a figure 8. It turns with you again once iOS is sure to ±30°.
+- **It disagrees with the way you walk.** GPS shows your real direction once you've walked straight for 20 s or more, at least three times as far as GPS is unsure of, on foot by the motion sensor. If the compass is over 55° off that for 10 s, that way is used instead, and the phone's gyro, which magnets don't touch, carries it through your turns for up to 5 minutes. It takes you to be holding the phone the way you're going. In simulated walks that takes about 30 s to put a wrong compass right with decent GPS, longer or not at all among towers, and a right one is left alone.
+- ⓘ says how sure the compass is, or what it's going by instead. Tapping the compass button always gives north up.
+
 ## How "no replacement buses" works
 - **Streetcars** (UmoIQ/NextBus live GPS): TTC runs replacement buses under streetcar route numbers (501, 504, 506…). Every vehicle has a fleet number; only TTC's streetcar fleet (#4400–4699, Flexity) is shown. The status line says how many buses were ignored.
 - **Subway & LRT** (Lines 1, 2, 4, 5, 6): TTC publishes no train GPS, so positions are estimated from TTC's Next Train Arrival System (`ntas.ttc.ca`) "next train in N min" at the platforms near you, walked back along the scheduled run times (`rail-lines.js`). Shuttle buses never appear in NTAS.

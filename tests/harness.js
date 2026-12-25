@@ -96,9 +96,9 @@ async function phone(browser, { ios = false, native = false, taptic = native, de
     if (ios) DeviceOrientationEvent.requestPermission = () => { window.__t.perm++; return Promise.resolve("granted"); };
     else delete DeviceOrientationEvent.requestPermission;
     if (native) window.RAIL_NATIVE = true;
-    window.__compass = h => { // an iOS Safari deviceorientation event with a magnetic compass heading
+    window.__compass = (h, acc, alpha) => { // an iOS Safari deviceorientation event with a magnetic compass heading (± acc) and the gyro's angle
       const e = new Event("deviceorientation");
-      Object.defineProperty(e, "webkitCompassHeading", { value: h });
+      Object.defineProperty(e, "webkitCompassHeading", { value: h }); if (acc != null) Object.defineProperty(e, "webkitCompassAccuracy", { value: acc }); if (alpha != null) Object.defineProperty(e, "alpha", { value: alpha });
       dispatchEvent(e);
     };
   }, { ios, native, taptic, fixes });
